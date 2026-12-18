@@ -103,7 +103,10 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
 
   bool get _open => _reveal.status == AnimationStatus.forward || _reveal.status == AnimationStatus.completed;
 
-  bool get _heavy => widget.row.rows.length >= kTurnProcessLazyRows;
+  bool get _heavy =>
+      widget.row.toolCalls >= kTurnProcessLazyTools ||
+      widget.row.rows.length >= kTurnProcessLazyRows ||
+      widget.row.messages >= kTurnProcessLazyMessages;
 
   @override
   void didChangeDependencies() {

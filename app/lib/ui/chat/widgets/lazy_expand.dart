@@ -2,11 +2,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// 整轮过程超过这么多行时，展开改走有界懒列表，不再一次建完全部子行。
-const kTurnProcessLazyRows = 40;
+/// 整轮过程超过这么多行，或工具/中间消息达到下面的次数时，展开改走有界懒列表。
+/// 27 次工具调用夹着思考时，行数往往刚过旧的 40 行线，真机上仍会一次建完全部子行。
+const kTurnProcessLazyRows = 12;
+const kTurnProcessLazyTools = 8;
+const kTurnProcessLazyMessages = 8;
 
 /// 工具组超过这么多次调用时，展开改走有界懒列表。
-const kToolGroupLazyTools = 16;
+const kToolGroupLazyTools = 6;
 
 /// 收起的工具组最多同时挂这么多实时行。
 const kToolGroupLiveCap = 16;

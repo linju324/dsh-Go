@@ -36,6 +36,50 @@ TurnProcessRow _process(int count) => TurnProcessRow(
 void main() {
   setUpAll(loadTestFonts);
 
+  testWidgets('a 27-tool turn like the freeze report builds only visible rows', (tester) async {
+    usePhoneView(tester);
+    final built = <String>{};
+    final rows = <ChatRow>[
+      for (var i = 0; i < 27; i++) ...[
+        AssistantRow(assistant(i * 2, '', reasoning: '思考 $i')),
+        ToolCallRow(tool('t$i', 'bash', {'command': 'echo $i'}, result: '$i')),
+      ],
+    ];
+    final row = TurnProcessRow(
+      TurnTrace(
+        turn: 1,
+        startSeq: 1,
+        start: _t0,
+        spans: const [],
+        endSeq: 80,
+        end: _t0.add(const Duration(seconds: 8)),
+        endReason: const TurnEndReason('completed'),
+      ),
+      rows,
+      toolCalls: 27,
+      messages: 0,
+    );
+    await tester.pumpWidget(
+      testApp(
+        Scaffold(
+          body: TurnProcess(
+            row: row,
+            gapBefore: (_, _) => 0,
+            buildRow: (child) {
+              built.add(child.key);
+              return SizedBox(height: 36, child: Text(child.key));
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.textContaining('已完成'));
+    await tester.pump();
+    expect(find.byType(LazyExpandList), findsOneWidget);
+    expect(find.descendant(of: find.byType(TurnProcess), matching: find.byType(SizeTransition)), findsNothing);
+    expect(built.length, lessThan(rows.length));
+  });
+
   testWidgets('a large turn process builds only the visible rows until scrolled', (tester) async {
     usePhoneView(tester);
     final built = <String>{};
@@ -73,7 +117,7 @@ void main() {
   testWidgets('a large tool group builds a lazy list instead of every ToolRow', (tester) async {
     usePhoneView(tester);
     final tools = [
-      for (var i = 0; i < 40; i++) tool('g$i', 'bash', {'command': 'echo group-$i'}, result: 'ok'),
+      for (var i = 0; i < 24; i++) tool('g$i', 'bash', {'command': 'echo group-$i'}, result: 'ok'),
     ];
     await tester.pumpWidget(
       testApp(
@@ -86,15 +130,15 @@ void main() {
     await tester.tap(find.byType(ToolGroup));
     await tester.pump();
     expect(find.byType(LazyExpandList), findsOneWidget);
-    expect(find.byType(ToolRow).evaluate().length, lessThan(30));
-    expect(find.textContaining('echo group-39'), findsNothing);
+    expect(find.byType(ToolRow).evaluate().length, lessThan(20));
+    expect(find.textContaining('echo group-23'), findsNothing);
 
     await tester.scrollUntilVisible(
-      find.textContaining('echo group-39'),
+      find.textContaining('echo group-23'),
       240,
       scrollable: find.descendant(of: find.byType(LazyExpandList), matching: find.byType(Scrollable)),
     );
-    expect(find.textContaining('echo group-39'), findsOneWidget);
+    expect(find.textContaining('echo group-23'), findsOneWidget);
   });
 
   testWidgets('a long diff clips inline and opens the full page', (tester) async {
