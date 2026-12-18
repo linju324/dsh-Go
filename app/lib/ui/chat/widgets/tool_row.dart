@@ -26,6 +26,7 @@ import '../tool_view.dart';
 import '../turn_summary.dart';
 import 'approval_card.dart';
 import 'change_card.dart' show DiffCounts;
+import 'lazy_expand.dart';
 import 'peer_message.dart' show peerMark;
 import 'question_reply_card.dart';
 import 'stream_motion.dart';
@@ -788,7 +789,8 @@ class _ToolGroupState extends State<ToolGroup> {
     final dsh = DshColors.of(context);
     final tools = widget.tools;
     final active = tools.where(_active).toList();
-    final shown = tools.where((tool) => _liveKeys.contains(tool.key) || _active(tool)).toList();
+    var shown = tools.where((tool) => _liveKeys.contains(tool.key) || _active(tool)).toList();
+    if (shown.length > kToolGroupLiveCap) shown = shown.sublist(shown.length - kToolGroupLiveCap);
     final summary = summarizeTools(tools);
     final failed = summary.failed;
     final stripImages = _expanded ? const <ToolImageRef>[] : collectToolImageRefs(tools);
@@ -844,16 +846,27 @@ class _ToolGroupState extends State<ToolGroup> {
       mainAxisSize: MainAxisSize.min,
       children: [
         header,
-        ExpandReveal(
-          open: _expanded,
-          child: StreamThread(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [for (final tool in tools) _row(tool)],
+        if (tools.length >= kToolGroupLazyTools)
+          if (_expanded)
+            StreamThread(
+              child: LazyExpandList(
+                itemCount: tools.length,
+                itemBuilder: (context, i) => _row(tools[i]),
+              ),
+            )
+          else
+            const SizedBox.shrink()
+        else
+          ExpandReveal(
+            open: _expanded,
+            child: StreamThread(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [for (final tool in tools) _row(tool)],
+              ),
             ),
           ),
-        ),
         // 收起时露在外面的实时行;展开时它们在细线下面,这里随之收起。
         ExpandReveal(
           open: !_expanded && (active.isNotEmpty || (widget.live && shown.isNotEmpty)),
@@ -861,17 +874,24 @@ class _ToolGroupState extends State<ToolGroup> {
             duration: AppMotion.of(context, AppMotion.collapse),
             curve: AppMotion.collapseCurve,
             alignment: Alignment.topCenter,
-            child: AnimatedSwitcher(
-              duration: AppMotion.of(context, AppMotion.quick),
-              layoutBuilder: (current, previous) =>
-                  Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
-              child: Column(
-                key: ValueKey(_liveKeys.join('|')),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [for (final tool in shown) _row(tool)],
-              ),
-            ),
+            child: shown.length >= kToolGroupLiveCap
+                ? Column(
+                    key: ValueKey(_liveKeys.join('|')),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [for (final tool in shown) _row(tool)],
+                  )
+                : AnimatedSwitcher(
+                    duration: AppMotion.of(context, AppMotion.quick),
+                    layoutBuilder: (current, previous) =>
+                        Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
+                    child: Column(
+                      key: ValueKey(_liveKeys.join('|')),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [for (final tool in shown) _row(tool)],
+                    ),
+                  ),
           ),
         ),
       ],

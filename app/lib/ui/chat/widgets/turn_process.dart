@@ -10,6 +10,7 @@ import '../../../l10n/l10n.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../chat_rows.dart';
+import 'lazy_expand.dart';
 import 'stream_row.dart';
 import 'tool_images.dart';
 
@@ -102,10 +103,17 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
 
   bool get _open => _reveal.status == AnimationStatus.forward || _reveal.status == AnimationStatus.completed;
 
+  bool get _heavy => widget.row.rows.length >= kTurnProcessLazyRows;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reveal.duration = AppMotion.of(context, _settling ? AppMotion.standard : AppMotion.collapse);
+    // 大过程收起动画会把整列子行留在树上逐帧重排，直接落到摘要。
+    if (_settling && _heavy) {
+      _settling = false;
+      return;
+    }
     if (!_settling || !_reveal.isDismissed) return;
     if (_reveal.duration == Duration.zero) {
       _settling = false;
@@ -133,6 +141,11 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
   }
 
   void _toggle() {
+    if (_heavy) {
+      _reveal.value = _open ? 0 : 1;
+      setState(() {});
+      return;
+    }
     if (_open) {
       _reveal.reverse();
     } else {
@@ -144,7 +157,7 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
   /// 动画的每一帧(布局之前):在往上长的那段里,把长出来的高度从滚动
   /// 位置里扣掉。内容高度要等第一次布局后才知道,那之前先记着,帧后再补。
   void _holdHeader() {
-    if (!mounted || _settling) return;
+    if (!mounted || _settling || _heavy) return;
     final box = _body.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) {
       if (_factor.value > 0) {
@@ -204,18 +217,18 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
       ),
     );
 
-    Widget body() => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < rows.length; i++)
-          Padding(
-            key: ValueKey(rows[i].key),
-            padding: EdgeInsets.only(top: i == 0 ? 0 : widget.gapBefore(rows[i], rows[i - 1])),
-            child: widget.buildRow(rows[i]),
-          ),
-      ],
+    Widget rowAt(int i) => Padding(
+      key: ValueKey(rows[i].key),
+      padding: EdgeInsets.only(top: i == 0 ? 0 : widget.gapBefore(rows[i], rows[i - 1])),
+      child: widget.buildRow(rows[i]),
     );
+    Widget body() => _heavy
+        ? LazyExpandList(itemCount: rows.length, itemBuilder: (context, i) => rowAt(i))
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [for (var i = 0; i < rows.length; i++) rowAt(i)],
+          );
     if (_settling) {
       // Keep the running rows' width and spacing until they disappear. Adding
       // the expanded thread's indent/padding would change their height at t=0.
@@ -249,18 +262,25 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
       children: [
         header,
         if (_reveal.status != AnimationStatus.dismissed)
-          SizeTransition(
-            sizeFactor: _factor,
-            alignment: AlignmentDirectional.topCenter,
-            child: FadeTransition(
-              opacity: _fade,
-              child: Padding(
-                key: _body,
-                padding: const EdgeInsets.only(top: 4, bottom: 4),
-                child: StreamThread(child: body()),
+          if (_heavy)
+            Padding(
+              key: _body,
+              padding: const EdgeInsets.only(top: 4, bottom: 4),
+              child: StreamThread(child: body()),
+            )
+          else
+            SizeTransition(
+              sizeFactor: _factor,
+              alignment: AlignmentDirectional.topCenter,
+              child: FadeTransition(
+                opacity: _fade,
+                child: Padding(
+                  key: _body,
+                  padding: const EdgeInsets.only(top: 4, bottom: 4),
+                  child: StreamThread(child: body()),
+                ),
               ),
             ),
-          ),
       ],
     );
   }
