@@ -220,12 +220,15 @@ void main() {
     expect(bodyBuilds, 0);
     await tester.tap(find.byType(TurnProcess));
     await tester.pump();
-    expect(bodyBuilds, 100);
+    // 100 行超过懒展开阈值：首帧只建视口附近的行，不再一次建完全部。
+    expect(bodyBuilds, greaterThan(0));
+    expect(bodyBuilds, lessThan(100));
+    final expanded = bodyBuilds;
     for (var frame = 0; frame < 30; frame++) {
       await tester.pump(const Duration(milliseconds: 16));
     }
-    expect(bodyBuilds, 100);
-    debugPrint('[WORK] process rows=100 collapsed builds=0 expand builds=100 extra animation builds=0 frames=30');
+    expect(bodyBuilds, expanded);
+    debugPrint('[WORK] process rows=100 collapsed builds=0 expand builds=$expanded extra frames builds=0 frames=30');
     expect(tester.takeException(), isNull);
   });
 }

@@ -201,6 +201,15 @@ void main() {
       final expectedTop = tester.getTopLeft(find.byType(ChatList)).dy + AppSpace.sm;
       harness.controllers['s1']!.emit(state(running: false, steps: steps));
       await tester.pump();
+      if (steps >= 8) {
+        // 工具一多，收起动画会把整列子行留在树上；直接落到摘要行。
+        await pumpFrames(tester, 4);
+        expect(find.byType(TurnProcess), findsOneWidget);
+        expect(tester.getSize(find.byType(TurnProcess)).height, 32);
+        expect(find.byType(ToolRow), findsNothing);
+        expect(tester.takeException(), isNull);
+        return;
+      }
       var previousHeight = tester.getSize(find.byType(TurnProcess)).height;
       var previousBottom = tester.getBottomRight(reply).dy;
       expect(previousBottom, closeTo(anchoredBottom, .5), reason: 'The handoff must not insert a header-sized jump.');

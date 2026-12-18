@@ -6,9 +6,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../common/overscroll_forwarder.dart';
 import '../../common/edge_fade.dart';
 import '../../theme/theme.dart';
+import '../output_page.dart';
+import '../widgets/lazy_expand.dart';
 
 enum DiffLineKind { hunk, add, del, context, meta }
 
@@ -123,6 +126,8 @@ class DiffView extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
     final parsed = lines ?? parseUnifiedDiff(diffText!);
+    final clipped = parsed.length > kDiffInlineMaxLines;
+    final visible = clipped ? parsed.sublist(0, kDiffInlineMaxLines) : parsed;
     final style = AppType.mono(size: 12, height: 1.5);
 
     Widget row(DiffLine line) {
@@ -152,7 +157,7 @@ class DiffView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(height: embedded ? 4 : 8),
-                  for (final line in parsed) row(line),
+                  for (final line in visible) row(line),
                   SizedBox(height: embedded ? 12 : 8),
                 ],
               ),
@@ -161,10 +166,29 @@ class DiffView extends StatelessWidget {
         ),
       ),
     );
-    if (maxHeight != null) {
+    // 截断后的行内 diff 也要限高，否则「查看全部」会落到屏外。
+    final cap = maxHeight ?? (clipped ? 280.0 : null);
+    if (cap != null) {
       body = ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight!),
+        constraints: BoxConstraints(maxHeight: cap),
         child: OverscrollForwarder(child: SingleChildScrollView(child: body)),
+      );
+    }
+    if (clipped) {
+      final hidden = parsed.length - visible.length;
+      final full = diffText ?? [for (final line in parsed) line.text].join('\n');
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          body,
+          _DiffViewAllBar(
+            hidden: hidden,
+            onTap: () => Navigator.of(context).push(
+              OutputPage.route(title: context.l10n.chatChanges, text: full),
+            ),
+          ),
+        ],
       );
     }
     if (embedded) return body;
@@ -182,6 +206,33 @@ class DiffView extends StatelessWidget {
           ),
         ),
         child: Squircle.clip(radius: AppShape.md, child: body),
+      ),
+    );
+  }
+}
+
+class _DiffViewAllBar extends StatelessWidget {
+  const _DiffViewAllBar({required this.hidden, required this.onTap});
+
+  final int hidden;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final dsh = DshColors.of(context);
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: Text(
+            '${l10n.chatOutputHiddenLines(hidden, formatCount(context, hidden))} · ${l10n.chatOutputViewAll}',
+            style: AppType.mono(size: 12, height: 1.5, color: dsh.textTertiary),
+          ),
+        ),
       ),
     );
   }
