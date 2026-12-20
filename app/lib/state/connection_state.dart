@@ -13,6 +13,7 @@ import '../remote/computer/unified_computer_link.dart';
 import '../remote/link_status.dart';
 import '../remote/network_watch.dart';
 import '../remote/relay/relay_backend.dart';
+import '../remote/ssh/isolated_ssh_transport.dart';
 import '../remote/ssh/ssh_link.dart';
 import '../remote/ssh/ssh_transport.dart';
 import '../runtime/runtime_bridge.dart';
@@ -197,7 +198,7 @@ final localConnectionProvider = AsyncNotifierProvider<LocalConnectionController,
 final networkKicksProvider = Provider<Stream<void>>((ref) => networkKicks());
 
 /// Opens SSH connections (dartssh2); tests swap in a fake server.
-final sshTransportFactoryProvider = Provider<SshTransportFactory>((ref) => DartSshTransport.connect);
+final sshTransportFactoryProvider = Provider<SshTransportFactory>((ref) => IsolatedSshTransport.connect);
 
 /// Builds the link for one remote host. Overridable so tests can inject fake
 /// transports.
