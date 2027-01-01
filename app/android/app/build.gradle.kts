@@ -130,7 +130,7 @@ android {
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
         buildConfigField("boolean", "DSH_REMOTE_ONLY", remoteOnly.toString())
         buildConfigField("boolean", "DSH_REMOTE_CHAT", remoteChat.toString())
-        applicationId = "io.github.ccch1mneyyy.dsh_app"
+        applicationId = "wtn.linju324.site"
         if (variantSuffix.isNotEmpty()) applicationIdSuffix = variantSuffix
         manifestPlaceholders["appLabel"] = when {
             remoteChat -> "DSH Go Chat"

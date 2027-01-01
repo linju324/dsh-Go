@@ -12,9 +12,9 @@
         android:shortcutShortLabel="@string/shortcut_new_chat"
         android:shortcutLongLabel="@string/shortcut_new_chat">
         <intent
-            android:action="io.github.ccch1mneyyy.dsh_app.action.NEW_CHAT"
-            android:targetClass="io.github.ccch1mneyyy.dsh_app.shortcuts.EntryActivity"
-            android:targetPackage="io.github.ccch1mneyyy.dsh_app" />
+            android:action="wtn.linju324.site.action.NEW_CHAT"
+            android:targetClass="wtn.linju324.site.shortcuts.EntryActivity"
+            android:targetPackage="wtn.linju324.site" />
     </shortcut>
     <shortcut
         android:shortcutId="voice_input"
@@ -23,8 +23,8 @@
         android:shortcutShortLabel="@string/shortcut_voice_input"
         android:shortcutLongLabel="@string/shortcut_voice_input">
         <intent
-            android:action="io.github.ccch1mneyyy.dsh_app.action.VOICE_INPUT"
-            android:targetClass="io.github.ccch1mneyyy.dsh_app.shortcuts.EntryActivity"
-            android:targetPackage="io.github.ccch1mneyyy.dsh_app" />
+            android:action="wtn.linju324.site.action.VOICE_INPUT"
+            android:targetClass="wtn.linju324.site.shortcuts.EntryActivity"
+            android:targetPackage="wtn.linju324.site" />
     </shortcut>
 </shortcuts>
