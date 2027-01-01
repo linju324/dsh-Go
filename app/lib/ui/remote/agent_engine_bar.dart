@@ -27,8 +27,6 @@ import '../theme/theme.dart';
 import 'agent_backend_section.dart';
 import 'agent_sign_in_page.dart';
 import 'agents_page.dart';
-import 'channels/agent_route_chip.dart';
-import 'channels/channel_bits.dart' show agentHasChannels;
 
 /// The engines of the active Host over the session list, from what the phone
 /// last saw there (asking the Host would start its agents to look at them).
@@ -68,11 +66,6 @@ class AgentEngineBar extends ConsumerWidget {
       onLeave();
     }
 
-    // The chosen agent's chat is on screen and has its detection already.
-    final chosen = choice == null
-        ? null
-        : ref.watch(agentBackendsProvider.select((s) => s.value?.backends.where((b) => b.id == choice).firstOrNull));
-
     return Padding(
       padding: padding,
       child: Column(
@@ -111,11 +104,6 @@ class AgentEngineBar extends ConsumerWidget {
               ),
             ],
           ),
-          if (choice != null && agentHasChannels(chosen))
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: AgentRouteChip(backendId: choice),
-            ),
         ],
       ),
     );

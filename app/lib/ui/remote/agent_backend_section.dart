@@ -40,12 +40,9 @@ class AgentBackendSection extends ConsumerWidget {
     final hasNativeDsh = ref.watch(activeHostHasNativeDshProvider);
     final fallback = dshFallback(backends, hasNativeDsh: hasNativeDsh);
     final showNativeDsh = fallback == null;
-    // Native adapters and agy always show (they explain how to get them);
-    // other ACP agents only once installed, the rest fold under 「更多」.
     final shown = [
       for (final b in backends)
-        if ((!isDshBackend(b.id) || b.id == fallback) && (!b.acp || b.id == 'acp:agy' || b.installed || b.id == choice))
-          b,
+        if (b.installed && (!isDshBackend(b.id) || b.id == fallback)) b,
     ];
     final installs = ref.watch(agentInstallsProvider);
 

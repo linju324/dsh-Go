@@ -306,13 +306,6 @@ class SessionsDrawer extends ConsumerWidget {
             ],
           ),
         ),
-      if (ref.watch(activeAgentBackendProvider) == null)
-        SmoothSize(
-          duration: AppMotion.of(context, AppMotion.standard),
-          curve: AppMotion.std,
-          alignment: Alignment.topCenter,
-          child: const DrawerFilterBar(),
-        ),
     ];
     final list = ScrollEdgeFade(
       child: DrawerSessionList(onClose: onClose, now: now),
