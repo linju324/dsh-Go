@@ -76,7 +76,7 @@ class _WebHomeState extends ConsumerState<WebHome> {
 
   bool get _scripted {
     final host = ref.read(activeHostProvider);
-    return host.kind != HostKind.relay && host.kind != HostKind.direct && !host.isThisComputer;
+    return host.kind != HostKind.relay && !host.isThisComputer;
   }
 
   DshWebTarget? _computerTarget;
@@ -266,6 +266,22 @@ class _WebHomeState extends ConsumerState<WebHome> {
         // Android suspends the page in the background and its socket drops.
         reloadAfterBackground: const Duration(seconds: 60),
         dshWeb: true,
+        phoneLayout: phoneLayout,
+        hybridComposition: hybrid,
+        leading: _handle,
+        root: true,
+        link: link,
+        onSession: onSession,
+      ),
+      DirectDshWeb(:final url, :final cookie, :final hostName) => WebViewPage(
+        key: WebLaunchKey((url, cookie, phoneLayout, hybrid)),
+        url: url,
+        title: context.l10n.webTitle,
+        subtitle: hostName,
+        externalDisabledReason: context.l10n.webSshAppOnly,
+        unauthorizedHint: context.l10n.webSshUnauthorized,
+        dshWeb: true,
+        directCookie: cookie,
         phoneLayout: phoneLayout,
         hybridComposition: hybrid,
         leading: _handle,

@@ -504,7 +504,7 @@ class SshHostLink implements HostLink {
       // The forwarder already targets this endpoint. Until login succeeds
       // the retained client still belongs to the previous DSH process.
       _needsRelogin = true;
-      client = await _connectClient(Uri(scheme: 'http', host: '127.0.0.1', port: _forwarder!.port), endpoint);
+      client = await _connectClient(Uri(scheme: 'https', host: '127.0.0.1', port: _forwarder!.port), endpoint);
     } on DshHttpException catch (e) {
       throw HostLinkError.dshHandshake(e, retryable: _config.dshMode == SshDshMode.managed);
     } on DshException catch (e) {

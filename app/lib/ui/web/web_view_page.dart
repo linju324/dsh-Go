@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:dsh_client/dsh_client.dart' show DshCookie;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -68,6 +69,7 @@ class WebViewPage extends StatefulWidget {
     this.root = false,
     this.link,
     this.onSession,
+    this.directCookie,
   });
 
   final Uri url;
@@ -135,6 +137,7 @@ class WebViewPage extends StatefulWidget {
   /// With [dshWeb]: the conversation on screen, whenever it changes (from
   /// the client's stored selection; null for none).
   final ValueChanged<String?>? onSession;
+  final DshCookie? directCookie;
 
   bool get _adapt => dshWeb && phoneLayout;
 
@@ -918,6 +921,12 @@ class _WebViewPageState extends State<WebViewPage> {
     // After the navigation delegate: the guard wraps the client it set.
     await _guard.attach(controller, dark: _dark, textZoom: _textZoom);
     if (!current()) return;
+    if (widget.directCookie case final cookie?) {
+      await WebViewCookieManager().setCookie(
+        WebViewCookie(name: cookie.name, value: cookie.value, domain: widget.url.host, path: '/'),
+      );
+      if (!current()) return;
+    }
     await _load(controller);
   }
 

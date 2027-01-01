@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import '../home_https.dart' show installHomeCa;
 import 'binary_response.dart';
 import 'engine_settings_api.dart';
 import 'errors.dart';
@@ -389,6 +390,7 @@ Future<void> _sessionReadWorker(_WorkerInput input) async {
   input.reply.send(_WorkerControl(command.sendPort));
   final request = input.request;
   final endpoint = request.kind.endpoint;
+  installHomeCa();
   final http = HttpClient()
     ..connectionTimeout = request.connectTimeout
     ..autoUncompress = true;

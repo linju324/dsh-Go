@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dsh_client/dsh_client.dart' show DshCookie;
 import 'package:dsh_remote/dsh_remote.dart' show RemoteHostSession, RemoteTunnelCarrier;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../remote/ssh/ssh_link.dart';
 import '../../state/android_features.dart';
 import '../../state/connection_state.dart';
+import '../../state/direct_hosts_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/plugins_state.dart' show installedPluginsProvider;
 import '../../state/read_list_identity.dart';
@@ -52,6 +54,13 @@ final class ComputerDshWeb extends DshWebAccess {
 final class SshDshWeb extends DshWebAccess {
   const SshDshWeb(this.url, this.hostName);
   final Uri url;
+  final String hostName;
+}
+
+final class DirectDshWeb extends DshWebAccess {
+  const DirectDshWeb(this.url, this.cookie, this.hostName);
+  final Uri url;
+  final DshCookie cookie;
   final String hostName;
 }
 
@@ -104,18 +113,25 @@ final dshWebAccessProvider = Provider.autoDispose<DshWebAccess>((ref) {
       if (isLiveTunnel(connection)) return NoDshWeb(appL10n.remoteWebHostNotReady);
       return NoDshWeb(appL10n.webConnectHostFirst(ref.watch(hostNameProvider(host)) ?? appL10n.commonRemoteHost));
     case HostKind.direct:
-      return NoDshWeb(appL10n.remoteDirectNative);
+      final config = ref.watch(directHostProvider(host.id));
+      final connection = ref.watch(activeConnectionProvider).value;
+      final cookie = connection?.client.connection.cookie;
+      if (config == null || cookie == null) {
+        return NoDshWeb(appL10n.webConnectHostFirst(ref.watch(hostNameProvider(host)) ?? appL10n.commonRemoteHost));
+      }
+      return DirectDshWeb(config.url, cookie, config.name);
     case HostKind.ssh:
       // Rebuild once the link connects (or reconnects to a new process).
       ref.watch(hostLinkStatusProvider(host));
       final link = ref.watch(hostLinkProvider(host));
       final name = ref.watch(hostNameProvider(host)) ?? appL10n.webSshHost;
+      final endpoint = link is SshHostLink ? link.endpoint : null;
       final port = link is SshHostLink ? link.localPort : null;
-      final token = link is SshHostLink ? link.endpoint?.token : null;
+      final token = endpoint?.token;
       if (port == null || token == null) {
         return NoDshWeb(appL10n.webConnectHostFirst(name));
       }
-      return SshDshWeb(localWebUri('http://127.0.0.1:$port', token), name);
+      return SshDshWeb(localWebUri('https://127.0.0.1:$port', token), name);
   }
 });
 
@@ -165,6 +181,19 @@ void openDshWeb(BuildContext context, WidgetRef ref, {DshWebTarget target = cons
         // Android suspends the page in the background and its socket drops.
         reloadAfterBackground: const Duration(seconds: 60),
         dshWeb: true,
+        phoneLayout: ref.read(settingsProvider).webPhoneLayout,
+        hybridComposition: ref.read(settingsProvider).webHybridComposition,
+        openTarget: target,
+      );
+    case DirectDshWeb(:final url, :final cookie, :final hostName):
+      page = WebViewPage(
+        url: url,
+        title: context.l10n.webTitle,
+        subtitle: hostName,
+        externalDisabledReason: context.l10n.webSshAppOnly,
+        unauthorizedHint: context.l10n.webSshUnauthorized,
+        dshWeb: true,
+        directCookie: cookie,
         phoneLayout: ref.read(settingsProvider).webPhoneLayout,
         hybridComposition: ref.read(settingsProvider).webHybridComposition,
         openTarget: target,

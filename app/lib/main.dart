@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:dsh_client/home_https.dart' show installHomeCa;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,6 +36,7 @@ Future<void> main([List<String> args = const []]) => runWithFrameProbe(() => _st
 Future<void> _startApp([List<String> args = const []]) async {
   if (!frameProbeEnabled) SteadyFrameBinding();
   WidgetsFlutterBinding.ensureInitialized();
+  installHomeCa();
   appErrorCapture.install();
   configureAndroidPhotoPicker();
   await preloadFirstFrame();
