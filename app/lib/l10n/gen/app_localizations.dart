@@ -13075,6 +13075,18 @@ abstract class L10n {
   /// **'  新建'**
   String get chatNewFileSuffix;
 
+  /// 改动卡行里，被删除文件的标记
+  ///
+  /// In zh, this message translates to:
+  /// **'  已删除'**
+  String get chatDeletedFileSuffix;
+
+  /// 改动卡行里，改名后文件的来源文件名
+  ///
+  /// In zh, this message translates to:
+  /// **'  改名自 {name}'**
+  String chatRenamedFromSuffix(String name);
+
   /// No description provided for @chatPathCopied.
   ///
   /// In zh, this message translates to:

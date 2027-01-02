@@ -948,12 +948,24 @@ class AgentTranscript {
     final meta = <String, Object?>{};
     final diffs = _diffs(view?['card'] == 'diff' ? view!['diffs'] : asMap(event['structured'])?['diffs']);
     // An edit's own old/new strings are the snippet DSH shows; a whole-file
-    // result diff would draw the entire file.
-    if (diffs.isNotEmpty && !(tool.name == 'edit' && _hasSnippet(tool.arguments))) {
+    // result diff would draw the entire file. Keep that snippet in meta so the
+    // change card still has a path when the call event carried no meta.
+    final snippet = tool.name == 'edit' ? _snippetDiff(tool.arguments) : null;
+    if (snippet != null) {
       meta['diffs'] = [
-        for (final d in diffs) {'oldText': ?d.oldText, 'newText': d.newText},
+        {'path': snippet.path, 'oldText': snippet.oldText, 'newText': snippet.newText},
       ];
-      if (tool.name == 'write' && diffs.every((d) => d.oldText == null)) meta['operation'] = 'create';
+    } else if (diffs.isNotEmpty) {
+      meta['diffs'] = [
+        for (final d in diffs) {'path': d.path, 'oldText': ?d.oldText, 'newText': d.newText},
+      ];
+      // A Write result carries the old file as `originalFile`; its absence is
+      // the new-file signal (`oldText: null`). An existing empty file is an
+      // empty string, not null, and must not read as created. The patch branch
+      // never infers creation from a missing old text.
+      if (tool.name == 'write' && diffs.length == 1 && diffs.single.oldText == null) {
+        meta['operation'] = 'create';
+      }
     }
     if (failed) return (text: raw, meta: meta);
     switch (view?['card']) {
@@ -1140,9 +1152,51 @@ class AgentTranscript {
     return lines.join('\n');
   }
 
-  static bool _hasSnippet(String arguments) {
+  static ({String path, String oldText, String newText})? _snippetDiff(String arguments) {
     final args = asMap(tryDecodeJson(arguments));
-    return args?['old_string'] is String && args?['new_string'] is String;
+    final path = asString(args?['file_path']) ?? asString(args?['path']);
+    final oldText = asString(args?['old_string']);
+    final newText = asString(args?['new_string']);
+    if (path == null || oldText == null || newText == null) return null;
+    return (path: path, oldText: oldText, newText: newText);
+  }
+
+  /// Paths the call's own arguments name as additions: Codex's `changes`
+  /// kind, or the Host patch's Add File headers.
+  static Set<String> _addedPaths(JsonMap args) {
+    final changes = asList(args['changes']);
+    if (changes != null) {
+      return {
+        for (final change in changes.map(asMapOrEmpty))
+          if (change['kind'] == 'add' && change['path'] is String) change['path'] as String,
+      };
+    }
+    final input = asString(args['input']);
+    if (input != null) {
+      return {
+        for (final m in RegExp(r'^\*\*\* Add File: (.+)$', multiLine: true).allMatches(input))
+          if (m.group(1)!.trim().isNotEmpty) m.group(1)!.trim(),
+      };
+    }
+    return const <String>{};
+  }
+
+  /// Whether the call's own arguments say it adds exactly [path]: Codex sends
+  /// `changes` with a kind, the Host's patch tool sends the patch text. A
+  /// missing old text in the view is not evidence of a new file: a pure
+  /// insertion hunk has none either.
+  static bool _addsFile(JsonMap args, String path) {
+    final changes = asList(args['changes']);
+    if (changes != null) {
+      final change = changes.length == 1 ? asMap(changes.single) : null;
+      return change != null && change['kind'] == 'add' && change['path'] == path;
+    }
+    final input = asString(args['input']);
+    if (input != null) {
+      final headers = RegExp(r'^\*\*\* (Add|Update|Delete) File: (.+)$', multiLine: true).allMatches(input).toList();
+      return headers.length == 1 && headers.single.group(1) == 'Add' && headers.single.group(2)?.trim() == path;
+    }
+    return false;
   }
 
   /// `{path, oldText, newText}` as given, or `{path, patch}` (Codex) turned
@@ -1359,10 +1413,26 @@ class AgentTranscript {
         });
       case 'apply_patch':
         final diffs = _diffs(view?['diffs']);
-        if (diffs.length == 1 && diffs.single.oldText == null) {
-          return to('write', {'file_path': diffs.single.path, 'content': diffs.single.newText});
+        final single = diffs.length == 1 ? diffs.single : null;
+        if (single != null && _addsFile(args, single.path)) {
+          return to(
+            'write',
+            {'file_path': single.path, 'content': single.newText},
+            meta: {...?_diffMeta(view), 'operation': 'create'},
+          );
         }
-        return to('edit', {'file_path': diffs.firstOrNull?.path ?? title}, meta: _diffMeta(view));
+        // A mixed patch becomes one edit call; keep each added path so the
+        // change card can still mark those files as new.
+        final added = _addedPaths(args);
+        final created = {
+          for (final d in diffs)
+            if (added.contains(d.path)) d.path,
+        }.toList();
+        return to(
+          'edit',
+          {'file_path': diffs.firstOrNull?.path ?? title},
+          meta: {...?_diffMeta(view), if (created.isNotEmpty) 'createdPaths': created},
+        );
       case 'shell' || 'user_shell':
         if (display.contains('read')) return to('read', {'file_path': title});
         if (display.contains('grep')) return to('grep', {'pattern': title});
@@ -1378,7 +1448,7 @@ class AgentTranscript {
     if (diffs.isEmpty) return null;
     return {
       'diffs': [
-        for (final d in diffs) {'oldText': ?d.oldText, 'newText': d.newText},
+        for (final d in diffs) {'path': d.path, 'oldText': ?d.oldText, 'newText': d.newText},
       ],
     };
   }

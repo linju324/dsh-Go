@@ -139,7 +139,16 @@ void main() {
         },
       ),
       tool('write', 'write', {'file_path': 'b.dart', 'content': 'final x = 1;\nfinal y = 2;'}),
-      tool('edit', 'edit', {'file_path': 'c.dart', 'old_string': 'old', 'new_string': 'new'}),
+      tool(
+        'edit',
+        'edit',
+        {'file_path': 'c.dart', 'old_string': 'old', 'new_string': 'new'},
+        meta: {
+          'diffs': [
+            {'path': 'c.dart', 'oldText': 'old', 'newText': 'new'},
+          ],
+        },
+      ),
     ];
     for (final item in cases) {
       await tester.pumpWidget(

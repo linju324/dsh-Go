@@ -29,10 +29,22 @@ ChatTranscript _load(String path) {
 
 List<ToolChatItem> _tools(ChatTranscript t) => t.items.whereType<ToolChatItem>().toList();
 
+/// 一次成功的 edit 调用，带宿主契约形状的结果 meta。
+ToolChatItem _edit(String id, String path, String before, String after) => tool(
+  id,
+  'edit',
+  {'file_path': path, 'old_string': before, 'new_string': after},
+  meta: {
+    'diffs': [
+      {'path': path, 'oldText': before, 'newText': after},
+    ],
+  },
+);
+
 void main() {
   test('file changes reuse semantic inputs and ignore live drafts', () {
-    final a = tool('cache-a', 'edit', {'file_path': 'a', 'old_string': 'a', 'new_string': 'b'});
-    final b = tool('cache-b', 'edit', {'file_path': 'a', 'old_string': 'b', 'new_string': 'c'});
+    final a = _edit('cache-a', 'a', 'a', 'b');
+    final b = _edit('cache-b', 'a', 'b', 'c');
     ToolChatItem rebuild(ToolChatItem t) => ToolChatItem(
       callId: t.callId,
       name: t.name,
@@ -51,7 +63,7 @@ void main() {
   });
 
   test('a conversation forgets only its own calls', () {
-    ToolChatItem edit(String id) => tool(id, 'edit', {'file_path': 'f', 'old_string': id, 'new_string': '$id!'});
+    ToolChatItem edit(String id) => _edit(id, 'f', id, '$id!');
     final mine = [edit('forget-a'), edit('forget-b')];
     final other = [edit('keep-a')];
     fileChangesOf(mine);
@@ -68,7 +80,7 @@ void main() {
   });
 
   test('whole-session changes keep only the latest result, outside the turn cache', () {
-    ToolChatItem edit(String id) => tool(id, 'edit', {'file_path': 'f', 'old_string': id, 'new_string': '$id!'});
+    ToolChatItem edit(String id) => _edit(id, 'f', id, '$id!');
     final a = edit('session-a');
     final b = edit('session-b');
     final before = debugToolSummaryCaches.turns;
@@ -89,14 +101,7 @@ void main() {
     addTearDown(() => AppLocale.use(AppLocale.zhCN));
     final turns = [
       for (var t = 0; t < 240; t++)
-        [
-          for (var k = 0; k < 3; k++)
-            tool('long-$t-$k', 'edit', {
-              'file_path': '/root/workspace/f_${t}_$k.dart',
-              'old_string': 'a\nb',
-              'new_string': 'a\nc$t',
-            }),
-        ],
+        [for (var k = 0; k < 3; k++) _edit('long-$t-$k', '/root/workspace/f_${t}_$k.dart', 'a\nb', 'a\nc$t')],
     ];
     final firstPass = [for (final turn in turns) fileChangesOf(turn)];
     // Every turn (including turn 0 evicted from the 200-turn global LRU) hits the per-item cache.
@@ -106,7 +111,10 @@ void main() {
     // Switching language invalidates the per-item cache cleanly.
     AppLocale.use(AppLocale.en);
     expect(fileChangesOf(turns.first), isNot(same(firstPass.first)));
-    forgetToolSummaries({for (final turn in turns) for (final item in turn) item.callId});
+    forgetToolSummaries({
+      for (final turn in turns)
+        for (final item in turn) item.callId,
+    });
   });
 
   group('captured DSH turns', () {
@@ -256,7 +264,7 @@ void main() {
       expect(file.patch, patch);
 
       // 再算一遍时正文已不在摘要缓存的视图里,要从原始参数取回,后面的修改照样对位。
-      final edit = tool('whole-write-edit', 'edit', {'file_path': 'f', 'old_string': 'b', 'new_string': 'c'});
+      final edit = _edit('whole-write-edit', 'f', 'b', 'c');
       expect(sessionChangesOf([write, edit]).single.patch, '$patch@@ -3,1 +3,1 @@\n-b\n+c\n');
     });
 
@@ -272,12 +280,12 @@ void main() {
       ];
       expect(fileChangesOf(tools), isEmpty);
       final summary = summarizeTools(tools);
-      expect(summary.editedFiles, 1, reason: 'only the one still streaming');
+      expect(summary.editedFiles, 0, reason: 'no result meta, so no confirmed file change');
       expect(summary.failed, 1);
-      expect(summary.label, '改了 1 个文件');
+      expect(summary.label, '使用了 3 个工具');
     });
 
-    test('str_replace_editor: view reads, create and insert change', () {
+    test('str_replace_editor is no longer a file-change tool', () {
       final tools = [
         tool('v', 'str_replace_editor', {'command': 'view', 'path': '/root/workspace/x.py'}),
         tool('n', 'str_replace_editor', {
@@ -293,10 +301,10 @@ void main() {
         }),
       ];
       final summary = summarizeTools(tools);
-      expect(summary.readFiles, 1);
-      expect(summary.editedFiles, 2);
-      final changes = fileChangesOf(tools);
-      expect(changes.map((c) => (c.shownPath, c.created, c.added)), [('new.py', true, 2), ('x.py', false, 1)]);
+      expect(summary.readFiles, 0);
+      expect(summary.editedFiles, 0);
+      expect(summary.other, 3);
+      expect(fileChangesOf(tools), isEmpty);
     });
 
     test('sandbox refusal is not counted as a separate command', () {
@@ -312,6 +320,246 @@ void main() {
       expect(summary.commands, 1);
       expect(summary.failed, 0);
       expect(summary.label, '执行 1 条命令 · 搜索 1 次 · 联网 1 次 · 更新了待办 · 其他工具 1 次');
+    });
+    test('apply_patch: one call, several files and hunks, per-path line numbers', () {
+      final tools = [
+        tool(
+          'r',
+          'read',
+          {'file_path': 'a.txt'},
+          meta: {
+            'lines': [
+              for (var i = 1; i <= 5; i++) {'number': i, 'text': 'line$i'},
+            ],
+          },
+        ),
+        tool(
+          'p',
+          'apply_patch',
+          {
+            'input': '*** Begin Patch\n*** Update File: a.txt\n@@\n-line2\n+LINE2\n@@\n-line4\n+LINE4\n*** Update File: b.txt\n@@\n-x\n+X\n*** End Patch',
+          },
+          meta: {
+            'diffs': [
+              {'path': 'a.txt', 'oldText': 'line2', 'newText': 'LINE2'},
+              {'path': 'a.txt', 'oldText': 'line4', 'newText': 'LINE4'},
+              {'path': 'b.txt', 'oldText': 'x', 'newText': 'X'},
+            ],
+          },
+        ),
+      ];
+      final changes = fileChangesOf(tools);
+      expect(changes.map((f) => f.shownPath), ['a.txt', 'b.txt']);
+      final a = changes.first;
+      expect(a.edits, 1, reason: 'one call counts as one edit');
+      expect(a.hunks, hasLength(2));
+      expect(a.hunks.map((h) => h.newStart), [2, 4]);
+      expect(changes.last.hunks.single.newStart, isNull);
+      expect(summarizeTools(tools).editedFiles, 2);
+    });
+
+    test('apply_patch: Add File, Delete File and Move to', () {
+      final tools = [
+        tool(
+          'p',
+          'apply_patch',
+          {
+            'input': [
+              '*** Begin Patch',
+              '*** Add File: new.txt',
+              '+hello',
+              '+world',
+              '*** Delete File: old.txt',
+              '*** Update File: src.txt',
+              '*** Move to: dst.txt',
+              '@@',
+              '-a',
+              '+b',
+              '*** End Patch',
+            ].join('\n'),
+          },
+          meta: {
+            'diffs': [
+              {'path': 'old.txt', 'oldText': 'bye', 'newText': ''},
+              {'path': 'src.txt', 'oldText': 'a', 'newText': 'b'},
+            ],
+          },
+        ),
+      ];
+      final changes = fileChangesOf(tools);
+      expect(changes.map((f) => f.shownPath), ['new.txt', 'old.txt', 'src.txt', 'dst.txt']);
+      expect(changes[0].created, isTrue);
+      expect((changes[0].added, changes[0].removed), (2, 0));
+      expect(changes[1].deleted, isTrue);
+      expect((changes[1].added, changes[1].removed), (0, 1));
+      expect(changes[2].deleted, isTrue);
+      expect(changes[3].renamedFrom, 'src.txt');
+      expect(changes[3].renamedFromName, 'src.txt');
+      expect(summarizeTools(tools).editedFiles, 4);
+    });
+
+    test('apply_patch: stopped keeps only confirmed diffs; empty patch counts nothing', () {
+      final stopped = tool(
+        'p',
+        'apply_patch',
+        {'input': '*** Begin Patch\n*** Add File: new.txt\n+x\n*** Update File: a.txt\n@@\n-a\n+b\n*** End Patch'},
+        meta: {
+          'diffs': [
+            {'path': 'a.txt', 'oldText': 'a', 'newText': 'b'},
+          ],
+          'stopped': true,
+        },
+      );
+      expect(fileChangesOf([stopped]).map((f) => f.shownPath), ['a.txt']);
+      expect(summarizeTools([stopped]).editedFiles, 1);
+
+      final stoppedEmpty = tool(
+        'q',
+        'apply_patch',
+        {'input': '*** Begin Patch\n*** Update File: a.txt\n@@\n-a\n+b\n*** End Patch'},
+        meta: {'diffs': [], 'stopped': true},
+      );
+      expect(fileChangesOf([stoppedEmpty]), isEmpty);
+      expect(summarizeTools([stoppedEmpty]).editedFiles, 0);
+
+      final empty = tool('e', 'apply_patch', {'input': '*** Begin Patch\n*** End Patch'}, meta: {'diffs': []});
+      expect(fileChangesOf([empty]), isEmpty);
+      expect(summarizeTools([empty]).editedFiles, 0);
+    });
+
+    test('no result meta means no card; a changed meta rebuilds the cached turn', () {
+      final argsOnly = tool('n', 'edit', {'file_path': 'a', 'old_string': 'a', 'new_string': 'b'});
+      expect(fileChangesOf([argsOnly]), isEmpty);
+
+      final withMeta = tool(
+        'm',
+        'edit',
+        {'file_path': 'a'},
+        meta: {
+          'diffs': [
+            {'path': 'a', 'oldText': 'a', 'newText': 'b'},
+          ],
+        },
+      );
+      expect(fileChangesOf([withMeta]).single.added, 1);
+      final changed = tool(
+        'm',
+        'edit',
+        {'file_path': 'a'},
+        meta: {
+          'diffs': [
+            {'path': 'a', 'oldText': 'a', 'newText': 'b\nc'},
+          ],
+        },
+      );
+      expect(fileChangesOf([changed]).single.added, 2);
+    });
+
+    test('apply_patch: a confirmed move survives stopped; an unconfirmed move is ignored', () {
+      final stopped = tool(
+        'p',
+        'apply_patch',
+        {'input': '*** Begin Patch\n*** Update File: src.txt\n*** Move to: dst.txt\n@@\n-a\n+b\n*** End Patch'},
+        meta: {
+          'diffs': [
+            {'path': 'src.txt', 'oldText': 'a', 'newText': 'b'},
+          ],
+          'stopped': true,
+        },
+      );
+      final changes = fileChangesOf([stopped]);
+      expect(changes.map((f) => (f.shownPath, f.deleted, f.renamedFrom)), [
+        ('src.txt', true, null),
+        ('dst.txt', false, 'src.txt'),
+      ]);
+      expect(summarizeTools([stopped]).editedFiles, 2);
+
+      final unconfirmed = tool(
+        'q',
+        'apply_patch',
+        {'input': '*** Begin Patch\n*** Update File: gone.txt\n*** Move to: moved.txt\n*** End Patch'},
+        meta: {'diffs': []},
+      );
+      expect(fileChangesOf([unconfirmed]), isEmpty);
+      expect(summarizeTools([unconfirmed]).editedFiles, 0);
+    });
+
+    test('apply_patch: a path deleted then re-created is not left marked deleted', () {
+      final tools = [
+        tool(
+          'del',
+          'apply_patch',
+          {'input': '*** Begin Patch\n*** Delete File: a.txt\n*** End Patch'},
+          meta: {
+            'diffs': [
+              {'path': 'a.txt', 'oldText': 'old', 'newText': ''},
+            ],
+          },
+        ),
+        tool(
+          'new',
+          'write',
+          {'file_path': 'a.txt', 'content': 'new'},
+          meta: {'operation': 'create', 'diffs': []},
+        ),
+      ];
+      final f = fileChangesOf(tools).single;
+      expect(f.deleted, isFalse);
+      expect(f.created, isTrue);
+      expect((f.added, f.removed), (1, 1));
+    });
+
+    test('createdPaths from an external patch marks the added file', () {
+      final t = tool(
+        'p',
+        'edit',
+        {'file_path': 'new.txt'},
+        meta: {
+          'diffs': [
+            {'path': 'new.txt', 'newText': 'hello\n'},
+            {'path': 'old.txt', 'oldText': 'a', 'newText': 'b'},
+          ],
+          'createdPaths': ['new.txt'],
+        },
+      );
+      final files = fileChangesOf([t]);
+      expect(files.map((f) => (f.shownPath, f.created)), [('new.txt', true), ('old.txt', false)]);
+    });
+
+    test('apply_patch: a confirmed Add survives stopped without losing its new mark', () {
+      final stopped = tool(
+        'p',
+        'apply_patch',
+        {'input': '*** Begin Patch\n*** Add File: n.txt\n+hello\n*** End Patch'},
+        meta: {
+          'diffs': [
+            {'path': 'n.txt', 'newText': 'hello'},
+          ],
+          'stopped': true,
+        },
+      );
+      final f = fileChangesOf([stopped]).single;
+      expect(f.created, isTrue);
+      expect((f.added, f.removed), (1, 0));
+    });
+
+    test('Windows paths keep the file name first and shorten the directory', () {
+      const path = r'C:\Users\linju\Documents\deepseek-harness\wtn\projects\dsh-go\design\改动卡\方案.md';
+      final f = fileChangesOf([
+        tool(
+          'w',
+          'edit',
+          {'file_path': path},
+          meta: {
+            'diffs': [
+              {'path': path, 'oldText': 'a', 'newText': 'b'},
+            ],
+          },
+        ),
+      ]).single;
+      expect(f.fileName, '方案.md');
+      expect(f.directory, r'C:\Users\linju\Documents\deepseek-harness\wtn\projects\dsh-go\design\改动卡');
+      expect(f.shortDirectory, '…/design/改动卡');
     });
   });
 }

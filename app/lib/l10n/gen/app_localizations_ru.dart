@@ -7776,6 +7776,14 @@ class L10nRu extends L10n {
   String get chatNewFileSuffix => '  Новый';
 
   @override
+  String get chatDeletedFileSuffix => '  Удалён';
+
+  @override
+  String chatRenamedFromSuffix(String name) {
+    return '  Переименован из $name';
+  }
+
+  @override
   String get chatPathCopied => 'Путь скопирован';
 
   @override

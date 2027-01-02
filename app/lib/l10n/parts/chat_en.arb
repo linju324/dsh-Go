@@ -239,6 +239,8 @@
   "chatMoreFiles": "{count, plural, =1{1 more file} other{{count} more files}}",
   "chatFileChangeSemantics": "{path}, {added, plural, =1{1 line added} other{{added} lines added}}, {removed, plural, =1{1 line deleted} other{{removed} lines deleted}}",
   "chatNewFileSuffix": "  New",
+  "chatDeletedFileSuffix": "  Deleted",
+  "chatRenamedFromSuffix": "  Renamed from {name}",
   "chatPathCopied": "Path copied",
   "chatCommandCompacted": "{count, plural, =1{Compacted 1 history item (~{tokens} tokens)} other{Compacted {count} history items (~{tokens} tokens)}}",
   "chatCommandPermissionChanged": "Switched to {name}",

@@ -337,7 +337,10 @@ class _FileChip extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: l10n.activityDiffFileSemantics(file.shownPath, file.added, file.removed),
+      label: [
+        l10n.activityDiffFileSemantics(file.shownPath, file.added, file.removed),
+        if (fileChangeStateLabel(l10n, file) case final state when state.isNotEmpty) state,
+      ].join(' · '),
       excludeSemantics: true,
       onTap: onTap,
       child: selected
@@ -686,6 +689,8 @@ class _FileHeader extends StatelessWidget {
     final directory = file.directory;
     final facts = [
       if (file.created) l10n.activityDiffNewFile else if (file.edits > 1) l10n.activityDiffEditCount(file.edits),
+      if (file.deleted) l10n.chatDeletedFileSuffix.trim(),
+      if (file.renamedFromName case final from?) l10n.chatRenamedFromSuffix(from).trim(),
       if (!file.created && file.hunks.isNotEmpty && !file.hunks.any((h) => h.numbered)) l10n.activityDiffUnknownLines,
     ];
     return Padding(

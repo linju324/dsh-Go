@@ -7109,6 +7109,14 @@ class L10nZh extends L10n {
   String get chatNewFileSuffix => '  新建';
 
   @override
+  String get chatDeletedFileSuffix => '  已删除';
+
+  @override
+  String chatRenamedFromSuffix(String name) {
+    return '  改名自 $name';
+  }
+
+  @override
   String get chatPathCopied => '已复制路径';
 
   @override

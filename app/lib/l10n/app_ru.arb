@@ -2162,6 +2162,8 @@
   "chatMoreFiles": "{count, plural, one{Ещё {count} файл} few{Ещё {count} файла} many{Ещё {count} файлов} other{Ещё {count} файла}}",
   "chatFileChangeSemantics": "{path}, {added, plural, one{добавлена {added} строка} few{добавлены {added} строки} many{добавлено {added} строк} other{добавлено {added} строки}}, {removed, plural, one{удалена {removed} строка} few{удалены {removed} строки} many{удалено {removed} строк} other{удалено {removed} строки}}",
   "chatNewFileSuffix": "  Новый",
+  "chatDeletedFileSuffix": "  Удалён",
+  "chatRenamedFromSuffix": "  Переименован из {name}",
   "chatPathCopied": "Путь скопирован",
   "chatCommandCompacted": "{count, plural, one{Сжата {count} запись истории (~{tokens} токенов)} few{Сжаты {count} записи истории (~{tokens} токенов)} many{Сжато {count} записей истории (~{tokens} токенов)} other{Сжато {count} записи истории (~{tokens} токенов)}}",
   "chatCommandPermissionChanged": "Переключено на «{name}»",

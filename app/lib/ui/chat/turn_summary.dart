@@ -18,10 +18,8 @@ ToolKind toolKindOf(ToolChatItem tool) {
   switch (tool.name) {
     case 'bash' || 'pwsh':
       return ToolKind.command;
-    case 'write' || 'edit':
+    case 'write' || 'edit' || 'apply_patch':
       return ToolKind.edit;
-    case 'str_replace_editor':
-      return _cachedView(tool).arg('command') == 'view' ? ToolKind.read : ToolKind.edit;
     case 'read' || 'read_image':
       return ToolKind.read;
     case 'grep' || 'glob':
@@ -107,7 +105,6 @@ ToolSummary summarizeTools(Iterable<ToolChatItem> tools) {
     final view = _cachedView(tool);
     if (view.sandboxBlocked) continue;
     if (isToolFailure(tool)) failed++;
-    final fileKey = _normalisePath(view.path) ?? '#${tool.callId}';
     // "改了 / 读了" claim it happened: a failed, refused or abandoned file
     // call shows up in the failure count (or nowhere), not as a file.
     final happened = switch (tool.status) {
@@ -118,9 +115,14 @@ ToolSummary summarizeTools(Iterable<ToolChatItem> tools) {
       case ToolKind.command:
         commands++;
       case ToolKind.edit:
-        if (happened) edited.add(fileKey);
+        if (happened) {
+          for (final entry in view.fileEntries) {
+            final path = _normalisePath(entry.path);
+            if (path != null) edited.add(path);
+          }
+        }
       case ToolKind.read:
-        if (happened) read.add(fileKey);
+        if (happened) read.add(_normalisePath(view.path) ?? '#${tool.callId}');
       case ToolKind.search:
         searches++;
       case ToolKind.web:
@@ -175,6 +177,12 @@ class DiffHunk {
   int get newCount => lines.where((l) => l.kind != DiffLineKind.del).length;
 }
 
+/// 读屏标签里的文件状态片段:已删除、改名自。
+String fileChangeStateLabel(L10n l10n, FileChange file) => [
+  if (file.deleted) l10n.chatDeletedFileSuffix.trim(),
+  if (file.renamedFromName case final from?) l10n.chatRenamedFromSuffix(from).trim(),
+].join(' · ');
+
 /// 一轮里被改过的一个文件:多次修改合并成一份 diff。
 class FileChange {
   const FileChange({
@@ -184,6 +192,8 @@ class FileChange {
     required this.removed,
     required this.lines,
     required this.edits,
+    this.deleted = false,
+    this.renamedFrom,
     this.hunks = const [],
     this.lastCallId,
   });
@@ -191,8 +201,14 @@ class FileChange {
   /// 工具参数里的原始路径(复制路径用它)。
   final String path;
 
-  /// 本轮第一次碰它时是新建(write create / str_replace_editor create)。
+  /// 本轮出现过明确的创建(write create / apply_patch Add File)。
   final bool created;
+
+  /// 本轮结束时它已被删除(apply_patch 的 Delete File,或 Update 后 Move 走的源)。
+  final bool deleted;
+
+  /// 改名的来源路径(这个条目是改名后的目标)。
+  final String? renamedFrom;
   final int added;
   final int removed;
 
@@ -233,15 +249,40 @@ class FileChange {
 
   String get fileName {
     final shown = shownPath;
-    final slash = shown.lastIndexOf('/');
-    return slash < 0 ? shown : shown.substring(slash + 1);
+    final cut = _lastSeparator(shown);
+    return cut < 0 ? shown : shown.substring(cut + 1);
   }
 
-  /// 所在目录(工作区根下的文件为空串)。
+  /// 所在目录(工作区根下的文件为空串)。同时认 `/` 与 `\`。
   String get directory {
     final shown = shownPath;
-    final slash = shown.lastIndexOf('/');
-    return slash <= 0 ? '' : shown.substring(0, slash);
+    final cut = _lastSeparator(shown);
+    return cut <= 0 ? '' : shown.substring(0, cut);
+  }
+
+  /// 改动卡一行里显示的目录:只留末两级,前面用省略号。长路径不再把
+  /// 文件名挤出视野,同时保留辨认同名文件所需的位置。
+  String get shortDirectory {
+    final dir = directory;
+    if (dir.isEmpty) return '';
+    final parts = dir.split(RegExp(r'[\\/]'));
+    if (parts.length <= 2 && dir.length <= 24) return dir;
+    final tail = parts.length <= 2 ? parts : parts.sublist(parts.length - 2);
+    return '…/${tail.join('/')}';
+  }
+
+  /// 改名来源的文件名(卡片行上显示)。
+  String? get renamedFromName {
+    final from = renamedFrom;
+    if (from == null) return null;
+    final cut = _lastSeparator(from);
+    return cut < 0 ? from : from.substring(cut + 1);
+  }
+
+  static int _lastSeparator(String path) {
+    final slash = path.lastIndexOf('/');
+    final back = path.lastIndexOf('\\');
+    return slash > back ? slash : back;
   }
 }
 
@@ -259,10 +300,10 @@ class TurnChanges {
 
 /// 一组工具调用改了哪些文件,按第一次修改的顺序。
 ///
-/// 只算**成功**的 write / edit / str_replace_editor(create、str_replace、insert);
-/// diff 优先用结果 meta 里 DSH 算好的 hunk(`meta.diffs`),其次用参数里的
-/// old/new 文本,新建文件按全文计为新增。bash 里的 `sed -i`、重定向等写文件
-/// 的方式看不出来,不在此列。
+/// 只算**成功**调用里由结果 meta 确认的改动:`meta.diffs` 的每个路径,
+/// 以及明确的新建(write 的 operation=create、apply_patch 的 Add File)。
+/// 没有 meta 的调用不出卡片。bash 里的 `sed -i`、重定向等写文件的方式
+/// 看不出来,不在此列。
 List<FileChange> fileChangesOf(Iterable<ToolChatItem> tools) {
   final list = [
     for (final tool in tools)
@@ -342,26 +383,52 @@ List<FileChange> _computeChanges(List<ToolChatItem> tools) {
       continue;
     }
     final view = _cachedView(tool);
-    final path = _normalisePath(view.path);
-    if (path == null) continue;
     if (kind == ToolKind.read) {
-      if (view.readFresh() case final window?) {
-        known[path] = _KnownLines(window.firstLine, () => window.code.split('\n'));
+      final path = _normalisePath(view.path);
+      if (path != null) {
+        if (view.readFresh() case final window?) {
+          known[path] = _KnownLines(window.firstLine, () => window.code.split('\n'));
+        }
       }
       continue;
     }
     if (kind != ToolKind.edit) continue;
-    final after = _writtenOf(view);
-    final change = _changeOf(view, known[path], after);
-    if (after != null) {
-      known[path] = _KnownLines(1, () => _contentLines(after()));
-    } else if (change != null && !change.tracked) {
-      known.remove(path);
+    for (final entry in view.fileEntries) {
+      final path = _normalisePath(entry.path);
+      if (path == null) continue;
+      String Function()? after;
+      if (entry.newFileText == null && view.name == 'write') {
+        after = _writtenOf(view);
+      }
+      final change = _changeOf(view, entry, known[path], after);
+      if (change == null) continue;
+      final readAfter = after;
+      if (readAfter != null) {
+        known[path] = _KnownLines(1, () => _contentLines(readAfter()));
+      } else if (entry.newFileText != null) {
+        final text = entry.newFileText!;
+        known[path] = _KnownLines(1, () => _contentLines(text));
+      } else if (!change.tracked) {
+        known.remove(path);
+      }
+      byPath
+          .putIfAbsent(
+            path,
+            () => _FileAccumulator(
+              entry.path,
+              created: change.created,
+              deleted: change.deleted,
+              renamedFrom: entry.renamedFrom,
+            ),
+          )
+          .add(
+            change.hunks,
+            tool.callId,
+            created: change.created,
+            deleted: change.deleted,
+            renamedFrom: entry.renamedFrom,
+          );
     }
-    if (change == null) continue;
-    byPath
-        .putIfAbsent(path, () => _FileAccumulator(view.path!, created: change.created))
-        .add(change.hunks, tool.callId);
   }
   return [for (final acc in byPath.values) acc.build()];
 }
@@ -427,84 +494,72 @@ List<TurnChanges> turnChanges(List<ChatItem> items, {bool running = false}) {
 
 /// 一次修改的各处改动。[tracked] = 每一处都在已知内容里对上了位置
 /// (已知内容已同步更新;否则调用方该把它作废)。
-({bool created, List<DiffHunk> hunks, bool tracked})? _changeOf(
+({bool created, bool deleted, List<DiffHunk> hunks, bool tracked})? _changeOf(
   ToolView view,
+  ToolFileEntry entry,
   _KnownLines? known,
   String Function()? after,
 ) {
-  final name = view.name;
-  final command = name == 'str_replace_editor' ? view.arg('command') : null;
-  final meta = view.item.meta;
-  final created = (name == 'write' && meta is Map && meta['operation'] == 'create') || command == 'create';
-  if (!created) {
-    if (view.changeBlocks case final blocks? when blocks.isNotEmpty) {
-      final hunks = <DiffHunk>[];
-      var tracked = known != null;
-      // Within one edit later hunks sit below earlier ones: the window is
-      // updated hunk by hunk, so a match is in "after" coordinates.
-      var delta = 0;
+  final created = entry.created;
+  if (entry.blocks.isNotEmpty) {
+    final blocks = entry.blocks;
+    final hunks = <DiffHunk>[];
+    var tracked = known != null;
+    // Within one edit later hunks sit below earlier ones: the window is
+    // updated hunk by hunk, so a match is in "after" coordinates.
+    var delta = 0;
+    for (final block in blocks) {
+      final lines = computeLineDiff(block.oldText ?? '', block.newText);
+      final oldLines = block.oldText == null ? const <String>[] : block.oldText!.split('\n');
+      final at = tracked ? known!.find(oldLines) : null;
+      if (at == null) {
+        tracked = false;
+        hunks.add(DiffHunk(lines: lines, edit: 0));
+        continue;
+      }
+      final newLines = block.newText.split('\n');
+      known!.lines.replaceRange(at, at + oldLines.length, newLines);
+      final newStart = known.start + at;
+      hunks.add(DiffHunk(lines: lines, edit: 0, oldStart: newStart - delta, newStart: newStart));
+      delta += newLines.length - oldLines.length;
+    }
+    // A whole-file write states the result: place each hunk's new text in
+    // it (in file order), and the old side follows from the hunks above.
+    if (!tracked && after != null) {
+      final known = _KnownLines(1, () => _contentLines(after()));
+      var from = 0;
+      var shift = 0;
+      final placed = <DiffHunk>[];
       for (final (i, block) in blocks.indexed) {
-        final lines = view.blockDiffs![i];
-        final oldLines = block.oldText == null ? const <String>[] : block.oldText!.split('\n');
-        final at = tracked ? known!.find(oldLines) : null;
-        if (at == null) {
-          tracked = false;
-          hunks.add(DiffHunk(lines: lines, edit: 0));
-          continue;
-        }
         final newLines = block.newText.split('\n');
-        known!.lines.replaceRange(at, at + oldLines.length, newLines);
-        final newStart = known.start + at;
-        hunks.add(DiffHunk(lines: lines, edit: 0, oldStart: newStart - delta, newStart: newStart));
-        delta += newLines.length - oldLines.length;
+        final oldLength = block.oldText == null ? 0 : block.oldText!.split('\n').length;
+        final at = known.find(newLines, from: from);
+        if (at == null) break;
+        placed.add(DiffHunk(lines: hunks[i].lines, edit: 0, oldStart: at + 1 - shift, newStart: at + 1));
+        from = at + newLines.length;
+        shift += newLines.length - oldLength;
       }
-      // A whole-file write states the result: place each hunk's new text in
-      // it (in file order), and the old side follows from the hunks above.
-      if (!tracked && after != null) {
-        final known = _KnownLines(1, () => _contentLines(after()));
-        var from = 0;
-        var shift = 0;
-        final placed = <DiffHunk>[];
-        for (final (i, block) in blocks.indexed) {
-          final newLines = block.newText.split('\n');
-          final oldLength = block.oldText == null ? 0 : block.oldText!.split('\n').length;
-          final at = known.find(newLines, from: from);
-          if (at == null) break;
-          placed.add(DiffHunk(lines: hunks[i].lines, edit: 0, oldStart: at + 1 - shift, newStart: at + 1));
-          from = at + newLines.length;
-          shift += newLines.length - oldLength;
-        }
-        if (placed.length == blocks.length) {
-          return (created: false, hunks: placed, tracked: false);
-        }
-      }
-      return (created: false, hunks: hunks, tracked: tracked);
-    }
-    if (command == 'insert') {
-      final text = view.arg('new_str');
-      if (text != null) {
-        final after = view.args?['insert_line'];
-        final line = after is int ? after : null;
-        final added = _contentLines(text);
-        var tracked = false;
-        if (known != null && line != null) {
-          final index = line - known.start + 1;
-          if (index >= 0 && index <= known.lines.length) {
-            known.lines.insertAll(index, added);
-            tracked = true;
-          }
-        }
-        return (
-          created: false,
-          hunks: [DiffHunk(lines: _allAdded(text), edit: 0, newStart: line == null ? null : line + 1)],
-          tracked: tracked,
-        );
+      if (placed.length == blocks.length) {
+        return (created: created, deleted: entry.deleted, hunks: placed, tracked: false);
       }
     }
+    return (created: created, deleted: entry.deleted, hunks: hunks, tracked: tracked);
+  }
+  if (entry.newFileText != null) {
+    final lines = _allAdded(entry.newFileText!);
+    return (created: true, deleted: false, hunks: [DiffHunk(lines: lines, edit: 0, newStart: 1)], tracked: true);
   }
   if (after != null) {
     final lines = _wholeWrites[view] ??= _WholeWriteLines.of(view, after());
-    return (created: created, hunks: [DiffHunk(lines: lines, edit: 0, newStart: created ? 1 : null)], tracked: true);
+    return (
+      created: created,
+      deleted: entry.deleted,
+      hunks: [DiffHunk(lines: lines, edit: 0, newStart: created ? 1 : null)],
+      tracked: true,
+    );
+  }
+  if (entry.renamedFrom != null) {
+    return (created: false, deleted: false, hunks: const [], tracked: true);
   }
   return null;
 }
@@ -587,17 +642,24 @@ class _AddedLine implements DiffLine {
 }
 
 class _FileAccumulator {
-  _FileAccumulator(this.path, {required this.created});
+  _FileAccumulator(this.path, {required this.created, this.deleted = false, this.renamedFrom});
 
   final String path;
-  final bool created;
+  bool created;
+  bool deleted;
+  String? renamedFrom;
   final List<List<DiffHunk>> blocks = [];
 
   String? lastCallId;
 
-  void add(List<DiffHunk> hunks, String callId) {
+  void add(List<DiffHunk> hunks, String callId, {bool created = false, bool deleted = false, String? renamedFrom}) {
     blocks.add(hunks);
     lastCallId = callId;
+    this.created = this.created || created;
+    // The card describes the state at the end: a later create/edit clears an
+    // earlier delete of the same path.
+    this.deleted = deleted;
+    this.renamedFrom ??= renamedFrom;
   }
 
   FileChange build() {
@@ -638,6 +700,8 @@ class _FileAccumulator {
       removed: removed,
       lines: lines,
       edits: edits,
+      deleted: deleted,
+      renamedFrom: renamedFrom,
       hunks: hunks,
       lastCallId: lastCallId,
     );

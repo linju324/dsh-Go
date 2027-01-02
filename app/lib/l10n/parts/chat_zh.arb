@@ -491,6 +491,19 @@
     }
   },
   "chatNewFileSuffix": "  新建",
+  "chatDeletedFileSuffix": "  已删除",
+  "chatRenamedFromSuffix": "  改名自 {name}",
+  "@chatDeletedFileSuffix": {
+    "description": "改动卡行里，被删除文件的标记"
+  },
+  "@chatRenamedFromSuffix": {
+    "description": "改动卡行里，改名后文件的来源文件名",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "chatPathCopied": "已复制路径",
   "chatCommandCompacted": "已压缩 {count} 条历史记录（约 {tokens} tokens）",
   "@chatCommandCompacted": {

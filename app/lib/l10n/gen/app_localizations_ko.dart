@@ -7125,6 +7125,14 @@ class L10nKo extends L10n {
   String get chatNewFileSuffix => '  새 파일';
 
   @override
+  String get chatDeletedFileSuffix => '  삭제됨';
+
+  @override
+  String chatRenamedFromSuffix(String name) {
+    return '  $name에서 이름 변경';
+  }
+
+  @override
   String get chatPathCopied => '경로를 복사했어요';
 
   @override

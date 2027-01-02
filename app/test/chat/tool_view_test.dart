@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:dsh_app/ui/chat/render/ansi_text.dart';
-import 'package:dsh_app/ui/chat/render/diff_view.dart';
 import 'package:dsh_app/ui/chat/tool_view.dart';
 import 'package:dsh_app/ui/common/tool_glyph.dart';
 import 'package:dsh_client/dsh_client.dart';
@@ -19,7 +18,7 @@ void main() {
     expect(ToolGlyphs.iconFor('apply_patch'), ToolGlyphs.iconFor('edit'));
     expect(ToolGlyphs.toneFor('apply_patch'), ToolGlyphs.toneFor('edit'));
     expect(view(patch, description: '修正\n标题').summary, '修正 标题');
-    expect(view(patch).summary, 'lib/hello world.dart');
+    expect(view(patch).summary, 'hello world.dart');
     expect(view('$patch\n$patch\n*** Delete File: old.txt\n*** Add File: new.txt', description: '  ').summary, '3 个文件');
     expect(view(patch).prettyArguments, contains('*** Update File: lib/hello world.dart'));
   });
@@ -32,7 +31,7 @@ void main() {
 
     final read = ToolView.of(tool('b', 'read', {'file_path': '/root/workspace/app/lib/main.dart'}));
     expect(read.verb, '读取');
-    expect(read.summary, 'app/lib/main.dart');
+    expect(read.summary, 'main.dart', reason: 'the row summary keeps only the file name');
   });
 
   test('terminal summaries prefer the description and keep the command in the details', () {
@@ -148,7 +147,7 @@ void main() {
     expect(ToolView.of(tool('j', 'bash', {'command': 'cat x'}, result: partial)).shownResultText, partial);
   });
 
-  test('edit diff comes from result meta, else from the arguments', () {
+  test('edit diff comes only from result meta', () {
     final fromMeta = ToolView.of(
       tool(
         'e',
@@ -162,10 +161,13 @@ void main() {
       ),
     );
     expect(fromMeta.diffCounts, (added: 2, removed: 1));
+    expect(fromMeta.fileEntries.single.path, 'a.dart');
 
+    // No meta diffs: no fallback to the edit arguments.
     final fromArgs = ToolView.of(tool('f', 'edit', {'file_path': 'a.dart', 'old_string': 'x', 'new_string': 'y\nz'}));
-    expect(fromArgs.diffCounts, (added: 2, removed: 1));
-    expect(fromArgs.diff!.first.kind, DiffLineKind.del);
+    expect(fromArgs.diffCounts, isNull);
+    expect(fromArgs.diff, isNull);
+    expect(fromArgs.fileEntries, isEmpty);
   });
 
   test('read window comes from meta lines or the numbered result text', () {

@@ -7499,6 +7499,14 @@ class L10nEs extends L10n {
   String get chatNewFileSuffix => '  Nuevo';
 
   @override
+  String get chatDeletedFileSuffix => '  Eliminado';
+
+  @override
+  String chatRenamedFromSuffix(String name) {
+    return '  Renombrado desde $name';
+  }
+
+  @override
   String get chatPathCopied => 'Ruta copiada';
 
   @override

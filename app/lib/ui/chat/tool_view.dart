@@ -148,6 +148,94 @@ const _codeSandboxUnavailableMarker = 'code run failed (sandbox-unavailable)';
 // carry the flag, so the text is the only signal.
 const _partialSearchMarker = '(Incomplete result: ripgrep reported an error for part of this search';
 
+class ToolFileEntry {
+  const ToolFileEntry({
+    required this.path,
+    this.blocks = const [],
+    this.created = false,
+    this.deleted = false,
+    this.renamedFrom,
+    this.newFileText,
+  });
+
+  /// 调用里的原始路径。
+  final String path;
+
+  /// 这次调用对它的 diff 块(同一文件按顺序)。
+  final List<({String? oldText, String newText})> blocks;
+
+  /// 明确的创建:write 的 operation=create,或 apply_patch 的 Add File。
+  final bool created;
+
+  /// apply_patch 删除,或 Update 后 Move 走的源路径。
+  final bool deleted;
+
+  /// 改名的来源路径(改名后的目标条目上)。
+  final String? renamedFrom;
+
+  /// apply_patch 新建文件的正文;write 的正文从参数另取。
+  final String? newFileText;
+}
+
+/// 路径的最后一段,同时认 `/` 与 `\\`(远端 Windows 主机的路径)。
+String pathBaseName(String path) {
+  final slash = path.lastIndexOf('/');
+  final back = path.lastIndexOf('\\');
+  final cut = slash > back ? slash : back;
+  return cut < 0 ? path : path.substring(cut + 1);
+}
+
+typedef _PatchOp = ({String kind, String path, String? moveTo, String? text});
+
+/// apply_patch 的操作头,按出现顺序。正文只收 Add File 的行。
+List<_PatchOp> _patchOps(String input) {
+  final ops = <_PatchOp>[];
+  String? addPath;
+  final addLines = <String>[];
+  String? updatePath;
+  String? moveTo;
+
+  void flushAdd() {
+    if (addPath == null) return;
+    final body = addLines.isEmpty ? '' : '${addLines.join('\n')}\n';
+    ops.add((kind: 'add', path: addPath!, moveTo: null, text: body));
+    addPath = null;
+    addLines.clear();
+  }
+
+  void flushUpdate() {
+    if (updatePath == null) return;
+    ops.add((kind: 'update', path: updatePath!, moveTo: moveTo, text: null));
+    updatePath = null;
+    moveTo = null;
+  }
+
+  for (final line in const LineSplitter().convert(input)) {
+    if (line.startsWith('*** ')) {
+      flushAdd();
+      if (line.startsWith('*** Update File: ')) {
+        flushUpdate();
+        updatePath = line.substring('*** Update File: '.length).trim();
+      } else if (line.startsWith('*** Move to: ')) {
+        moveTo = line.substring('*** Move to: '.length).trim();
+      } else if (line.startsWith('*** Add File: ')) {
+        flushUpdate();
+        addPath = line.substring('*** Add File: '.length).trim();
+      } else if (line.startsWith('*** Delete File: ')) {
+        flushUpdate();
+        ops.add((kind: 'delete', path: line.substring('*** Delete File: '.length).trim(), moveTo: null, text: null));
+      } else {
+        flushUpdate();
+      }
+      continue;
+    }
+    if (addPath != null && line.startsWith('+')) addLines.add(line.substring(1));
+  }
+  flushAdd();
+  flushUpdate();
+  return ops;
+}
+
 /// 一次工具调用的展示视图:动词、摘要、命令、diff、read 窗口……
 ///
 /// 全部从 [ToolChatItem] 现算,但 diff(LCS)不便宜,所以惰性 + 由工具行的
@@ -281,13 +369,6 @@ class ToolView {
 
   /// 工具行的动词("运行"、"读取"……)。
   String get verb {
-    if (name == 'str_replace_editor') {
-      return switch (arg('command')) {
-        'view' => appL10n.activityToolRead,
-        'create' => appL10n.activityToolWrite,
-        _ => appL10n.commonEdit,
-      };
-    }
     if (name == 'peers_send') {
       if (arg('cancel') != null) return appL10n.peersWithdraw;
       if (arg('reply_to') != null) return appL10n.peersReply;
@@ -328,8 +409,8 @@ class ToolView {
     _ => null,
   };
 
-  /// read / write / edit / str_replace_editor:详情里只列路径,不摊开参数。
-  bool get isFileTool => const {'read', 'write', 'edit', 'str_replace_editor', 'read_image'}.contains(name);
+  /// read / write / edit:详情里只列路径,不摊开参数。
+  bool get isFileTool => const {'read', 'write', 'edit', 'read_image'}.contains(name);
 
   /// 文件类工具的路径。
   String? get path => arg('file_path') ?? arg('path');
@@ -351,7 +432,6 @@ class ToolView {
     'read' ||
     'write' ||
     'edit' ||
-    'str_replace_editor' ||
     'read_image' ||
     'grep' ||
     'glob' ||
@@ -384,16 +464,14 @@ class ToolView {
     _ => null,
   };
 
-  // Count file operations only, ignoring diff lines and move destinations.
-  static final _patchHeader = RegExp(r'^\*\*\* (?:Add|Update|Delete) File: (.+)$', multiLine: true);
+  // Count the paths a patch operation header names, including a move's target.
+  static final _patchHeader = RegExp(r'^\*\*\* (?:(?:Add|Update|Delete) File: |Move to: )(.+)$', multiLine: true);
 
   late final String _patchSummary = () {
-    final paths = {
-      for (final match in _patchHeader.allMatches(arg('input') ?? '')) match[1]!.trim(),
-    };
+    final paths = {for (final match in _patchHeader.allMatches(arg('input') ?? '')) match[1]!.trim()};
     return switch (paths.length) {
       0 => '',
-      1 => displayPath(paths.single),
+      1 => pathBaseName(paths.single),
       _ => appL10n.botsFileCount(paths.length),
     };
   }();
@@ -427,9 +505,9 @@ class ToolView {
           for (final file in args!['files'] as List)
             if (file is Map && file['path'] is String) (file['path'] as String).split('/').last,
         ].join(appL10n.activityToolListSeparator);
-      case 'read' || 'write' || 'edit' || 'read_image' || 'str_replace_editor' || 'present':
+      case 'read' || 'write' || 'edit' || 'read_image' || 'present':
         final p = path;
-        return p == null ? '' : displayPath(p);
+        return p == null ? '' : pathBaseName(p);
       case 'grep':
         final pattern = arg('pattern') ?? '';
         final where = arg('path');
@@ -538,8 +616,7 @@ class ToolView {
     return value is String && value.trim().isNotEmpty ? value.trim() : null;
   }
 
-  static Map<String, Object?>? _asMap(Object? value) =>
-      value is Map ? value.map((k, v) => MapEntry('$k', v)) : null;
+  static Map<String, Object?>? _asMap(Object? value) => value is Map ? value.map((k, v) => MapEntry('$k', v)) : null;
 
   static String _shortModel(String raw) {
     final trimmed = raw.trim();
@@ -580,10 +657,7 @@ class ToolView {
     if (name.isEmpty) return '';
     final model = _jsonText(map, 'model');
     final effort = _jsonText(map, 'effort');
-    final extras = [
-      if (model != null) _shortModel(model),
-      if (effort != null) _effortWord(effort),
-    ];
+    final extras = [if (model != null) _shortModel(model), if (effort != null) _effortWord(effort)];
     return extras.isEmpty ? name : '$name (${extras.join(' · ')})';
   }
 
@@ -651,20 +725,14 @@ class ToolView {
 
   String _hiveKickSummary() {
     final removed = _asMap(resultJson?['removed']);
-    final member =
-        _jsonText(removed, 'name') ??
-        _jsonText(resultJson, 'member') ??
-        _jsonText(args, 'member');
+    final member = _jsonText(removed, 'name') ?? _jsonText(resultJson, 'member') ?? _jsonText(args, 'member');
     final title = _jsonText(resultJson, 'title');
     return [?title, ?member].join(' · ');
   }
 
   String _hiveMemberConfigSummary() {
     final current = _asMap(resultJson?['current']);
-    final member =
-        _jsonText(resultJson, 'member') ??
-        _jsonText(current, 'name') ??
-        _jsonText(args, 'member');
+    final member = _jsonText(resultJson, 'member') ?? _jsonText(current, 'name') ?? _jsonText(args, 'member');
     final changes = _asMap(resultJson?['changes']) ?? args;
     final parts = <String>[];
     if (changes != null) {
@@ -772,27 +840,120 @@ class ToolView {
   // ---------------------------------------------------------------------------
   // 结构化结果:edit / write 的 diff、read 的行号窗口
 
-  /// edit / write / str_replace_editor 的行级 diff;没有可用信息时为 null。
+  /// edit / write / apply_patch 的行级 diff;没有可用信息时为 null。
   late final List<DiffLine>? diff = _diff();
 
-  /// 这次修改的各处 old → new 文本块(按文件顺序):优先结果 meta 里 DSH
-  /// 算好的 hunk(带 3 行上下文),其次参数里的 old/new。null = 不是这类修改。
+  /// 这次修改的各处 old → new 文本块(按文件顺序),来自结果 meta 里 DSH
+  /// 算好的 hunk。null = 没有可用信息。
   late final List<({String? oldText, String newText})>? changeBlocks = _changeBlocks();
 
   List<({String? oldText, String newText})>? _changeBlocks() {
-    final fromMeta = _diffsFromMeta(item.meta);
-    if (fromMeta != null) return fromMeta;
-    if (name == 'edit') {
-      final from = arg('old_string');
-      final to = arg('new_string');
-      if (from != null && to != null) return [(oldText: from, newText: to)];
+    final fromMeta = _metaDiffs(item.meta);
+    if (fromMeta.isEmpty) return null;
+    return [for (final d in fromMeta) (oldText: d.oldText, newText: d.newText)];
+  }
+
+  /// This call's files, grouped by path. The only entry points are the result's
+  /// `meta.diffs` and explicit creation (write operation=create, apply_patch
+  /// Add File); a missing meta means no change card.
+  late final List<ToolFileEntry> fileEntries = _fileEntries();
+
+  List<ToolFileEntry> _fileEntries() {
+    final diffs = _metaDiffs(item.meta);
+    if (name == 'apply_patch') return _applyPatchEntries(diffs);
+    final meta = item.meta;
+    final created = name == 'write' && meta is Map && meta['operation'] == 'create';
+    // External agents' multi-file patches arrive as `edit` calls; the paths
+    // they added live beside the diffs because their result has no Add header.
+    final createdPaths = meta is Map && meta['createdPaths'] is List
+        ? {
+            for (final p in meta['createdPaths'] as List)
+              if (p is String) p,
+          }
+        : const <String>{};
+    final filePath = path;
+    if (diffs.isEmpty) {
+      if (created && filePath != null) return [ToolFileEntry(path: filePath, created: true)];
+      return const [];
     }
-    if (name == 'str_replace_editor' && arg('command') == 'str_replace') {
-      final from = arg('old_str');
-      final to = arg('new_str');
-      if (from != null && to != null) return [(oldText: from, newText: to)];
+    final order = <String>[];
+    final blocks = <String, List<({String? oldText, String newText})>>{};
+    for (final d in diffs) {
+      final list = blocks.putIfAbsent(d.path, () {
+        order.add(d.path);
+        return [];
+      });
+      list.add((oldText: d.oldText, newText: d.newText));
     }
-    return null;
+    if (created && filePath != null && !blocks.containsKey(filePath)) order.add(filePath);
+    return [
+      for (final p in order)
+        ToolFileEntry(
+          path: p,
+          blocks: blocks[p] ?? const [],
+          created: (created && p == filePath) || createdPaths.contains(p),
+        ),
+    ];
+  }
+
+  List<ToolFileEntry> _applyPatchEntries(List<({String path, String? oldText, String newText})> diffs) {
+    final stopped = item.meta is Map && (item.meta as Map)['stopped'] == true;
+    final blocksByPath = <String, List<({String? oldText, String newText})>>{};
+    for (final d in diffs) {
+      blocksByPath.putIfAbsent(d.path, () => []).add((oldText: d.oldText, newText: d.newText));
+    }
+    final entries = <ToolFileEntry>[];
+    final order = <String>[];
+    final created = <String>{};
+    final deleted = <String>{};
+    final texts = <String, String>{};
+    final renamedFrom = <String, String>{};
+    for (final op in _patchOps(arg('input') ?? '')) {
+      switch (op.kind) {
+        case 'add':
+          // A stopped patch's Add is only known to have run when its own diff is
+          // there; without one, do not claim the file was created.
+          if (stopped && !blocksByPath.containsKey(op.path)) break;
+          order.add(op.path);
+          created.add(op.path);
+          if (op.text != null) texts[op.path] = op.text!;
+        case 'update':
+          final confirmed = blocksByPath.containsKey(op.path);
+          if (confirmed) order.add(op.path);
+          // The target never appears in meta.diffs; the source's applied diff
+          // is what confirms the move. A stopped patch may still have applied
+          // this update, so do not drop a move whose source is confirmed; an
+          // unconfirmed Add stays out.
+          if (op.moveTo != null && confirmed) {
+            deleted.add(op.path);
+            order.add(op.moveTo!);
+            renamedFrom[op.moveTo!] = op.path;
+          }
+        case 'delete':
+          if (blocksByPath.containsKey(op.path)) {
+            order.add(op.path);
+            deleted.add(op.path);
+          }
+      }
+    }
+    for (final d in diffs) {
+      if (!order.contains(d.path)) order.add(d.path);
+    }
+    final seen = <String>{};
+    for (final p in order) {
+      if (!seen.add(p)) continue;
+      entries.add(
+        ToolFileEntry(
+          path: p,
+          blocks: blocksByPath[p] ?? const [],
+          created: created.contains(p),
+          deleted: deleted.contains(p),
+          renamedFrom: renamedFrom[p],
+          newFileText: texts[p],
+        ),
+      );
+    }
+    return entries;
   }
 
   /// [changeBlocks] 每一块的行级 diff,只算一次(详情和本轮改动共用)。
@@ -820,29 +981,24 @@ class ToolView {
     ];
   }
 
-  static List<({String? oldText, String newText})>? _diffsFromMeta(Object? meta) {
-    if (meta is! Map) return null;
+  static List<({String path, String? oldText, String newText})> _metaDiffs(Object? meta) {
+    if (meta is! Map) return const [];
     final diffs = meta['diffs'];
-    if (diffs is! List || diffs.isEmpty) return null;
-    final out = <({String? oldText, String newText})>[];
+    if (diffs is! List) return const [];
+    final out = <({String path, String? oldText, String newText})>[];
     for (final d in diffs) {
       if (d is! Map) continue;
+      final path = d['path'];
       final newText = d['newText'];
-      if (newText is! String) continue;
+      if (path is! String || path.trim().isEmpty || newText is! String) continue;
       final oldText = d['oldText'];
-      out.add((oldText: oldText is String ? oldText : null, newText: newText));
+      out.add((path: path, oldText: oldText is String ? oldText : null, newText: newText));
     }
-    return out.isEmpty ? null : out;
+    return out;
   }
 
-  /// 新写入文件的内容(write 新建,或 str_replace_editor create)。
-  String? get writtenContent {
-    if (name == 'write') return arg('content');
-    if (name == 'str_replace_editor' && arg('command') == 'create') {
-      return arg('file_text');
-    }
-    return null;
-  }
+  /// 新写入文件的内容(write 新建)。
+  String? get writtenContent => name == 'write' ? arg('content') : null;
 
   late final ({int added, int removed})? diffCounts = _counts();
 

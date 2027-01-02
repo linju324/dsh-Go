@@ -214,8 +214,267 @@ void main() {
       expect(tool.name, 'edit');
       expect(jsonDecode(tool.arguments)['file_path'], 'a.dart');
       expect((tool.meta! as Map)['diffs'], [
-        {'oldText': 'keep\nold', 'newText': 'keep\nnew'},
+        {'path': 'a.dart', 'oldText': 'keep\nold', 'newText': 'keep\nnew'},
       ]);
+    });
+
+    test('a Codex patch over several files keeps each path', () {
+      final tool = fold([
+        call(
+          2,
+          't',
+          'apply_patch',
+          {
+            'changes': [
+              {'path': 'a.dart', 'kind': 'update'},
+              {'path': 'b.dart', 'kind': 'update'},
+            ],
+          },
+          presentation: {
+            'card': 'diff',
+            'diffs': [
+              {'path': 'a.dart', 'patch': '@@ -1,1 +1,1 @@\n-a\n+A\n', 'change': 'update'},
+              {'path': 'b.dart', 'patch': '@@ -1,1 +1,1 @@\n-b\n+B\n', 'change': 'update'},
+            ],
+          },
+        ),
+        result(
+          3,
+          't',
+          presentation: {
+            'card': 'diff',
+            'diffs': [
+              {'path': 'a.dart', 'patch': '@@ -1,1 +1,1 @@\n-a\n+A\n', 'change': 'update'},
+              {'path': 'b.dart', 'patch': '@@ -1,1 +1,1 @@\n-b\n+B\n', 'change': 'update'},
+            ],
+          },
+        ),
+      ]);
+      expect(tool.name, 'edit');
+      expect((tool.meta! as Map)['diffs'], [
+        {'path': 'a.dart', 'oldText': 'a', 'newText': 'A'},
+        {'path': 'b.dart', 'oldText': 'b', 'newText': 'B'},
+      ]);
+    });
+
+    test('hunks of one file stay separate and all keep the path', () {
+      final tool = fold([
+        call(
+          2,
+          't',
+          'apply_patch',
+          {
+            'changes': [
+              {'path': 'a.dart', 'kind': 'update'},
+            ],
+          },
+          presentation: {
+            'card': 'diff',
+            'diffs': [
+              {'path': 'a.dart', 'patch': '@@ -1,1 +1,1 @@\n-a\n+A\n@@ -5,1 +5,1 @@\n-e\n+E\n', 'change': 'update'},
+            ],
+          },
+        ),
+      ]);
+      expect((tool.meta! as Map)['diffs'], [
+        {'path': 'a.dart', 'oldText': 'a', 'newText': 'A'},
+        {'path': 'a.dart', 'oldText': 'e', 'newText': 'E'},
+      ]);
+    });
+
+    test('a pure insertion hunk is not taken for a new file', () {
+      Object diff() => {
+        'card': 'diff',
+        'diffs': [
+          {'path': 'a.dart', 'patch': '@@ -0,0 +1,1 @@\n+inserted\n', 'change': 'update'},
+        ],
+      };
+      final tool = fold([
+        call(2, 't', 'apply_patch', {
+          'changes': [
+            {'path': 'a.dart', 'kind': 'update'},
+          ],
+        }, presentation: diff()),
+        result(3, 't', presentation: diff()),
+      ]);
+      expect(tool.name, 'edit');
+      expect((tool.meta! as Map).containsKey('operation'), isFalse);
+      expect((tool.meta! as Map)['diffs'], [
+        {'path': 'a.dart', 'newText': 'inserted'},
+      ]);
+    });
+
+    test('a deleted file keeps its path', () {
+      final diff = {'path': 'old.txt', 'oldText': 'gone\n', 'newText': ''};
+      final tool = fold([
+        call(
+          2,
+          't',
+          'apply_patch',
+          {
+            'changes': [
+              {'path': 'old.txt', 'kind': 'delete'},
+            ],
+          },
+          presentation: {
+            'card': 'diff',
+            'diffs': [diff],
+          },
+        ),
+        result(
+          3,
+          't',
+          presentation: {
+            'card': 'diff',
+            'diffs': [diff],
+          },
+        ),
+      ]);
+      expect(tool.name, 'edit');
+      expect((tool.meta! as Map)['diffs'], [
+        {'path': 'old.txt', 'oldText': 'gone\n', 'newText': ''},
+      ]);
+    });
+
+    test('a single-file Codex add converts to write and keeps its path', () {
+      final tool = fold([
+        call(
+          2,
+          't',
+          'apply_patch',
+          {
+            'changes': [
+              {'path': 'new.txt', 'kind': 'add'},
+            ],
+          },
+          presentation: {
+            'card': 'diff',
+            'title': 'new.txt',
+            'diffs': [
+              {'path': 'new.txt', 'oldText': null, 'newText': 'hello\n', 'newStart': 1},
+            ],
+          },
+        ),
+        result(
+          3,
+          't',
+          presentation: {
+            'card': 'diff',
+            'diffs': [
+              {'path': 'new.txt', 'oldText': null, 'newText': 'hello\n'},
+            ],
+          },
+        ),
+      ]);
+      expect(tool.name, 'write');
+      expect((tool.meta! as Map)['operation'], 'create');
+      expect((tool.meta! as Map)['diffs'], [
+        {'path': 'new.txt', 'newText': 'hello\n'},
+      ]);
+    });
+
+    test('a Host patch with one Add File converts to write', () {
+      final tool = fold([
+        call(
+          2,
+          't',
+          'apply_patch',
+          {'input': '*** Begin Patch\n*** Add File: new.txt\n+hello\n*** End Patch\n'},
+          presentation: {
+            'card': 'diff',
+            'diffs': [
+              {'path': 'new.txt', 'oldText': null, 'newText': 'hello\n'},
+            ],
+          },
+        ),
+      ]);
+      expect(tool.name, 'write');
+      expect((tool.meta! as Map)['operation'], 'create');
+      expect((tool.meta! as Map)['diffs'], [
+        {'path': 'new.txt', 'newText': 'hello\n'},
+      ]);
+    });
+    test('a snippet Edit keeps its diff in meta even without a call diff', () {
+      final tool = fold([
+        call(2, 't', 'Edit', {'file_path': 'a.dart', 'old_string': 'x', 'new_string': 'y'}),
+        result(
+          3,
+          't',
+          presentation: {
+            'card': 'diff',
+            'diffs': [
+              {'path': 'a.dart', 'oldText': 'whole file', 'newText': 'new whole file'},
+            ],
+          },
+        ),
+      ]);
+      expect(tool.name, 'edit');
+      expect((tool.meta! as Map)['diffs'], [
+        {'path': 'a.dart', 'oldText': 'x', 'newText': 'y'},
+      ]);
+    });
+
+    test('a Write result marks only a missing old file as create', () {
+      Object? metaFor(Object? oldText) => fold([
+        call(2, 't', 'Write', {'file_path': 'a.txt', 'content': 'new'}),
+        result(
+          3,
+          't',
+          presentation: {
+            'card': 'diff',
+            'diffs': [
+              {'path': 'a.txt', 'oldText': oldText, 'newText': 'new'},
+            ],
+          },
+        ),
+      ]).meta;
+      expect((metaFor(null) as Map)['operation'], 'create');
+      expect((metaFor('') as Map).containsKey('operation'), isFalse);
+    });
+
+    test('a mixed Codex patch marks its added path', () {
+      Object presentation() => {
+        'card': 'diff',
+        'diffs': [
+          {'path': 'new.txt', 'oldText': null, 'newText': 'hello\n'},
+          {'path': 'old.txt', 'patch': '@@ -1,1 +1,1 @@\n-a\n+b\n', 'change': 'update'},
+        ],
+      };
+      final tool = fold([
+        call(2, 't', 'apply_patch', {
+          'changes': [
+            {'path': 'new.txt', 'kind': 'add'},
+            {'path': 'old.txt', 'kind': 'update'},
+          ],
+        }, presentation: presentation()),
+        result(3, 't', presentation: presentation()),
+      ]);
+      expect(tool.name, 'edit');
+      final meta = tool.meta! as Map;
+      expect(meta['createdPaths'], ['new.txt']);
+      expect(meta['diffs'], [
+        {'path': 'new.txt', 'newText': 'hello\n'},
+        {'path': 'old.txt', 'oldText': 'a', 'newText': 'b'},
+      ]);
+    });
+
+    test('a mixed Host patch marks its added path', () {
+      Object presentation() => {
+        'card': 'diff',
+        'diffs': [
+          {'path': 'new.txt', 'oldText': null, 'newText': 'hello\n'},
+          {'path': 'old.txt', 'patch': '@@ -1,1 +1,1 @@\n-a\n+b\n', 'change': 'update'},
+        ],
+      };
+      final tool = fold([
+        call(2, 't', 'apply_patch', {
+          'input':
+              '*** Begin Patch\n*** Add File: new.txt\n+hello\n*** Update File: old.txt\n@@\n-a\n+b\n*** End Patch\n',
+        }, presentation: presentation()),
+        result(3, 't', presentation: presentation()),
+      ]);
+      expect(tool.name, 'edit');
+      expect((tool.meta! as Map)['createdPaths'], ['new.txt']);
     });
 
     test('a Claude Read result becomes the numbered read window', () {
@@ -253,7 +512,7 @@ void main() {
         },
       ]);
       expect((tool.meta! as Map)['diffs'], [
-        {'newText': 'hello'},
+        {'path': 'n.txt', 'newText': 'hello'},
       ]);
     });
 

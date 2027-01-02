@@ -208,6 +208,8 @@
   "chatMoreFiles": "파일 {count}개 더 있음",
   "chatFileChangeSemantics": "{path}, {added}줄 추가, {removed}줄 삭제",
   "chatNewFileSuffix": "  새 파일",
+  "chatDeletedFileSuffix": "  삭제됨",
+  "chatRenamedFromSuffix": "  {name}에서 이름 변경",
   "chatPathCopied": "경로를 복사했어요",
   "chatCommandCompacted": "이전 기록 {count}건 압축됨 (약 {tokens} 토큰)",
   "chatCommandPermissionChanged": "{name}(으)로 전환했어요",

@@ -85,12 +85,15 @@ class _FileRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dsh = DshColors.of(context);
-    final directory = file.directory;
+    final directory = file.shortDirectory;
     void copy() => copyPath(context, file.path);
 
     return Semantics(
       button: true,
-      label: l10n.chatFileChangeSemantics(file.shownPath, file.added, file.removed),
+      label: [
+        l10n.chatFileChangeSemantics(file.shownPath, file.added, file.removed),
+        if (fileChangeStateLabel(l10n, file) case final state when state.isNotEmpty) state,
+      ].join(' · '),
       excludeSemantics: true,
       onTap: onTap,
       onLongPress: copy,
@@ -120,6 +123,16 @@ class _FileRow extends StatelessWidget {
                           TextSpan(
                             text: l10n.chatNewFileSuffix,
                             style: theme.textTheme.labelSmall?.copyWith(color: dsh.success),
+                          ),
+                        if (file.deleted)
+                          TextSpan(
+                            text: l10n.chatDeletedFileSuffix,
+                            style: theme.textTheme.labelSmall?.copyWith(color: dsh.danger),
+                          ),
+                        if (file.renamedFromName case final from?)
+                          TextSpan(
+                            text: l10n.chatRenamedFromSuffix(from),
+                            style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary),
                           ),
                         if (directory.isNotEmpty)
                           TextSpan(

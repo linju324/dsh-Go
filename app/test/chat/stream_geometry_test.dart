@@ -60,7 +60,16 @@ void main() {
 
   testWidgets('process rows: glyphs on the text edge, trail on the right', (tester) async {
     final running = tool('r', 'bash', {'command': 'npm install'}, status: ToolStatus.running);
-    final edit = tool('e', 'edit', {'file_path': '/root/workspace/lib/a.dart', 'old_string': 'a', 'new_string': 'b'});
+    final edit = tool(
+      'e',
+      'edit',
+      {'file_path': '/root/workspace/lib/a.dart', 'old_string': 'a', 'new_string': 'b'},
+      meta: {
+        'diffs': [
+          {'path': '/root/workspace/lib/a.dart', 'oldText': 'a', 'newText': 'b'},
+        ],
+      },
+    );
     final group = [
       tool('g1', 'read', {'file_path': '/root/workspace/lib/a.dart'}),
       tool('g2', 'grep', {'pattern': 'submit'}),

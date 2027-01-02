@@ -7114,6 +7114,14 @@ class L10nJa extends L10n {
   String get chatNewFileSuffix => '  新規';
 
   @override
+  String get chatDeletedFileSuffix => '  削除済み';
+
+  @override
+  String chatRenamedFromSuffix(String name) {
+    return '  改名元 $name';
+  }
+
+  @override
   String get chatPathCopied => 'パスをコピーしました';
 
   @override

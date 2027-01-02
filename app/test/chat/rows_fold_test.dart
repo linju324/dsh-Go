@@ -42,6 +42,11 @@ ToolChatItem _edit(int seq, String id, String path) => ToolChatItem(
   name: 'edit',
   arguments: jsonEncode({'file_path': path, 'old_string': 'a', 'new_string': 'b'}),
   status: ToolStatus.succeeded,
+  meta: {
+    'diffs': [
+      {'path': path, 'oldText': 'a', 'newText': 'b'},
+    ],
+  },
   seq: seq,
 );
 

@@ -2162,6 +2162,8 @@
   "chatMoreFiles": "{count, plural, one{1 archivo más} other{{count} archivos más}}",
   "chatFileChangeSemantics": "{path}, {added, plural, one{1 línea añadida} other{{added} líneas añadidas}}, {removed, plural, one{1 línea eliminada} other{{removed} líneas eliminadas}}",
   "chatNewFileSuffix": "  Nuevo",
+  "chatDeletedFileSuffix": "  Eliminado",
+  "chatRenamedFromSuffix": "  Renombrado desde {name}",
   "chatPathCopied": "Ruta copiada",
   "chatCommandCompacted": "{count, plural, one{1 elemento del historial compactado (~{tokens} tokens)} other{{count} elementos del historial compactados (~{tokens} tokens)}}",
   "chatCommandPermissionChanged": "Cambiado a {name}",

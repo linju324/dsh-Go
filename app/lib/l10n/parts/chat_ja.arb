@@ -208,6 +208,8 @@
   "chatMoreFiles": "他{count}ファイル",
   "chatFileChangeSemantics": "{path}、{added}行追加、{removed}行削除",
   "chatNewFileSuffix": "  新規",
+  "chatDeletedFileSuffix": "  削除済み",
+  "chatRenamedFromSuffix": "  改名元 {name}",
   "chatPathCopied": "パスをコピーしました",
   "chatCommandCompacted": "{count}件の履歴を圧縮しました（約 {tokens} トークン）",
   "chatCommandPermissionChanged": "{name}に切り替えました",
