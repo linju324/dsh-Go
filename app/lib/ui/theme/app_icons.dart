@@ -37,6 +37,9 @@ abstract final class AppIcons {
   static const openWith = DshGlyphs.dotsNine;
   static const allFeatures = DshGlyphs.dotsNine;
   static const browser = DshGlyphs.browser;
+
+  /// 涟漪个人页（水波）。
+  static const ripple = DshGlyphs.waves;
   static const scrollToBottom = DshGlyphs.arrowDown;
   static const scrollToTop = DshGlyphs.arrowUp;
   static const sidebar = DshGlyphs.sidebarSimpleRight;

@@ -240,5 +240,6 @@
  "gitMerge": 57582,
  "doorOpen": 57583,
  "doorOpenFill": 57584,
- "envelopeOpen": 57585
+ "envelopeOpen": 57585,
+ "waves": 57586
 }

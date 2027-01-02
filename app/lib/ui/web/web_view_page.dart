@@ -70,6 +70,7 @@ class WebViewPage extends StatefulWidget {
     this.link,
     this.onSession,
     this.directCookie,
+    this.chromeless = false,
   });
 
   final Uri url;
@@ -139,6 +140,10 @@ class WebViewPage extends StatefulWidget {
   final ValueChanged<String?>? onSession;
   final DshCookie? directCookie;
 
+  /// No app controls over an ordinary page: the page fills the area under
+  /// the status bar; the system back gesture still leaves it.
+  final bool chromeless;
+
   bool get _adapt => dshWeb && phoneLayout;
 
   @override
@@ -179,6 +184,11 @@ enum WebChrome {
   /// DSH Web's own layout: back sits in a band above its sidebar, centred
   /// on the icon rail's column, which stays put as the sidebar opens.
   side,
+
+  /// No app controls over an ordinary page ([WebViewPage.chromeless]): the
+  /// page fills the area under the status bar; the system back gesture
+  /// still leaves it.
+  none,
 }
 
 /// Geometry of the app's controls over a web page.
@@ -277,15 +287,25 @@ class WebPageInsets {
     required double keyboard,
     required bool dshWeb,
     required bool adapt,
+    bool chromeless = false,
   }) {
     final typing = keyboard > 0;
     final gesture = math.max(padding.bottom, WebChromeMetrics.gestureFloor);
     final topChrome = padding.top + WebChromeMetrics.barHeight;
     if (!dshWeb) {
+      final bottom = typing ? 0.0 : gesture;
+      if (chromeless) {
+        return WebPageInsets(
+          chrome: WebChrome.none,
+          rootTop: padding.top,
+          layerTop: padding.top,
+          bottom: bottom,
+          rootBottom: bottom,
+        );
+      }
       // The page's content starts where the feather runs out, fully clear at
       // rest. The native viewport reserves these insets on all four edges.
       final fade = topChrome + 24;
-      final bottom = typing ? 0.0 : gesture;
       return WebPageInsets(chrome: WebChrome.bar, rootTop: fade, layerTop: fade, bottom: bottom, rootBottom: bottom);
     }
     if (!adapt) {
@@ -417,6 +437,7 @@ class WebPageInsets {
     WebChrome.seat => padding.top + WebChromeMetrics.seatTop + WebChromeMetrics.seatButton,
     WebChrome.inline => padding.top + WebChromeMetrics.inlineTop + WebChromeMetrics.button,
     WebChrome.side => padding.top + band,
+    WebChrome.none => padding.top,
   };
 
   /// Moves the page's content clear of the controls and the system bars while
@@ -434,7 +455,7 @@ class WebPageInsets {
     final layout = switch (chrome) {
       WebChrome.inline => 'drawer',
       WebChrome.side => 'desktop',
-      WebChrome.bar || WebChrome.seat => '',
+      WebChrome.bar || WebChrome.seat || WebChrome.none => '',
     };
     // [WebChrome.seat]: DSH Web's own drawer layout keeps its sidebar opener
     // in a leading seat at the frame's top left (28 at 12 / 11) and clears
@@ -1370,6 +1391,7 @@ class _WebViewPageState extends State<WebViewPage> {
       keyboard: keyboard,
       dshWeb: widget.dshWeb,
       adapt: widget._adapt,
+      chromeless: widget.chromeless,
     );
     // DSH Web lifts its root above the keyboard; other pages shrink above it.
     final shrink = widget.dshWeb ? 0.0 : keyboard;
@@ -1504,6 +1526,7 @@ class _WebViewPageState extends State<WebViewPage> {
                 WebChrome.inline => _inlineControls(padding, hidden: insets.compact),
                 WebChrome.side => _sideControls(padding),
                 WebChrome.bar => _bar(context, padding),
+                WebChrome.none => const SizedBox.shrink(),
               },
             ],
           ),

@@ -293,6 +293,11 @@ class DshConnection {
   /// Current session cookie; set by [login] or restored from storage.
   DshCookie? cookie;
 
+  /// The `dsh_gw` cookie a dsh-lan-gateway puts on its responses; its value
+  /// is the token the media server on 3091 accepts. Null when requests bypass
+  /// the gateway.
+  DshCookie? gatewayCookie;
+
   late HttpClient _http;
   final bool _ownsClient;
   final HttpOverrides? _overrides = HttpOverrides.current;
@@ -378,6 +383,13 @@ class DshConnection {
       .map((raw) => _parseSetCookie(raw, authority))
       .whereType<DshCookie>()
       .where((c) => c.name.startsWith('dsh-auth-'))
+      .firstOrNull;
+
+  /// The gateway's own cookie (`dsh_gw`) from the same responses.
+  static DshCookie? parseGatewayCookie(Iterable<String> setCookies, {required String authority}) => setCookies
+      .map((raw) => _parseSetCookie(raw, authority))
+      .whereType<DshCookie>()
+      .where((c) => c.name == 'dsh_gw')
       .firstOrNull;
 
   /// Cheap readiness probe: `GET /` with the cookie. `dsh web` prints its URL
@@ -741,6 +753,8 @@ class DshConnection {
         throw expired ?? const DshClosedException('HTTP request cancelled');
       }
       final setCookies = response.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
+      final gateway = parseGatewayCookie(setCookies, authority: authority);
+      if (gateway != null) gatewayCookie = gateway;
       final builder = BytesBuilder(copy: false);
       final chunks = responseBody = StreamIterator(response);
       while (await chunks.moveNext()) {

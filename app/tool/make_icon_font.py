@@ -390,7 +390,7 @@ def assign_codepoints(names):
         if name not in table:
             table[name] = nxt
             nxt += 1
-    with open(CODEPOINTS, 'w') as f:
+    with open(CODEPOINTS, 'w', newline='\n') as f:
         json.dump(dict(sorted(table.items(), key=lambda kv: kv[1])), f, indent=1)
         f.write('\n')
     return {n: table[n] for n in names}
@@ -462,7 +462,7 @@ def write_dart(names, codepoints):
               '  static const all = <String, IconData>{']
     lines += [f"    '{name}': {name}," for name in sorted(names)]
     lines += ['  };', '}', '']
-    with open(OUT_DART, 'w', encoding='utf-8') as f:
+    with open(OUT_DART, 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(lines))
 
 

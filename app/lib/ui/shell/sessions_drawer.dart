@@ -9,8 +9,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../remote/agent_engine_bar.dart';
+import '../web/web_view_page.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../links/launcher_entries.dart' show RecentShortcut;
@@ -155,6 +157,47 @@ class SessionsDrawer extends ConsumerWidget {
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WorkspacesPage()));
       // Close once the page covers us, so "back" lands on the chat.
       Future<void>.delayed(AppMotion.slow, onClose);
+    }
+
+    Future<void> openRipple() async {
+      // Close the drawer as the page opens: a delayed close lets a quick back
+      // gesture reveal the drawer's close animation underneath.
+      onClose();
+      DshConnection? session;
+      try {
+        session = ref.read(activeConnectionProvider).value?.client.connection;
+      } on Object {
+        session = null;
+      }
+      var gateway = session?.gatewayCookie;
+      if (session != null && gateway == null) {
+        await session.checkHealth();
+        gateway = session.gatewayCookie;
+      }
+      if (!context.mounted) return;
+      final uri = Uri.parse(IdentityBar.rippleUrl);
+      final cookie = gateway;
+      if (cookie != null) {
+        unawaited(
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => WebViewPage(
+                url: uri,
+                title: '涟漪',
+                subtitle: '192.168.1.102:3091',
+                allowOpenExternal: true,
+                chromeless: true,
+                directCookie: DshCookie(name: 'dsh_gw', value: cookie.value, authority: cookie.authority),
+              ),
+            ),
+          ),
+        );
+        return;
+      }
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
+      if (!ok && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('打不开涟漪')));
+      }
     }
 
     final selecting =
@@ -316,6 +359,7 @@ class SessionsDrawer extends ConsumerWidget {
                           onLocalDetails: () => onOpen(DrawerDestination.engine),
                           onFeatures: () => onOpen(DrawerDestination.features),
                           onSettings: () => onOpen(DrawerDestination.settings),
+                          onRipple: () => unawaited(openRipple()),
                           onSettingsHold: () => onOpen(DrawerDestination.settingsSearch),
                         ),
                       ),
@@ -1281,6 +1325,7 @@ class IdentityBar extends ConsumerWidget {
     required this.onHost,
     required this.onFeatures,
     required this.onSettings,
+    required this.onRipple,
     this.onSettingsHold,
     this.onLocalDetails,
   });
@@ -1294,12 +1339,16 @@ class IdentityBar extends ConsumerWidget {
   /// 界面 and in 模式.)
   final VoidCallback onFeatures;
   final VoidCallback onSettings;
+  final VoidCallback onRipple;
 
   /// ⚙ held down: straight to settings search.
   final VoidCallback? onSettingsHold;
 
   /// The round keys, and the host pill's height beside them.
   static const keySize = 44.0;
+
+  /// 涟漪个人页（3091）。
+  static const rippleUrl = 'https://192.168.1.102:3091/home/index.html';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1427,6 +1476,12 @@ class IdentityBar extends ConsumerWidget {
           ],
           const SizedBox(width: 8),
           _RoundButton(
+            icon: AppIcons.ripple,
+            tooltip: '涟漪',
+            onTap: onRipple,
+          ),
+          const SizedBox(width: 8),
+          _RoundButton(
             icon: AppIcons.settings,
             tooltip: l10n.commonSettings,
             onTap: onSettings,
@@ -1436,6 +1491,7 @@ class IdentityBar extends ConsumerWidget {
       ),
     );
   }
+
 }
 
 /// 44dp pill-glass circle (no blur: the drawer is already glass).

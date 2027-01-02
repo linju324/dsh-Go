@@ -246,6 +246,7 @@ abstract final class DshGlyphs {
   static const warning = IconData(0xe061, fontFamily: family);
   static const warningCircle = IconData(0xe060, fontFamily: family);
   static const warningOctagon = IconData(0xe065, fontFamily: family);
+  static const waves = IconData(0xe0f2, fontFamily: family);
   static const wrench = IconData(0xe0b4, fontFamily: family);
   static const x = IconData(0xe002, fontFamily: family);
   static const xCircleFill = IconData(0xe036, fontFamily: family);
@@ -486,6 +487,7 @@ abstract final class DshGlyphs {
     'warning': warning,
     'warningCircle': warningCircle,
     'warningOctagon': warningOctagon,
+    'waves': waves,
     'wrench': wrench,
     'x': x,
     'xCircleFill': xCircleFill,
