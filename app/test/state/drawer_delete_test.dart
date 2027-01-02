@@ -174,14 +174,22 @@ void main() {
     await _settle(tester);
     expect(find.byType(SelectionActionBar), findsOneWidget);
     final engineBar = find.byType(AgentEngineBar);
-    await tester.tap(find.descendant(of: engineBar, matching: find.text('Codex')));
+    await tester.tap(find.descendant(
+      of: engineBar,
+      matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Codex'),
+    ));
+
     await _settle(tester);
     expect(container.read(activeAgentBackendProvider), 'codex');
     expect(_tile('A first'), findsNothing);
     expect(find.byType(SelectionActionBar), findsNothing);
     expect(find.byType(DrawerSelectionHeader), findsNothing);
     expect(container.read(drawerSelectionProvider), isNull);
-    await tester.tap(find.descendant(of: engineBar, matching: find.text('DSH')));
+    await tester.tap(find.descendant(
+      of: engineBar,
+      matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'DSH'),
+    ));
+
     await _settle(tester);
     expect(_tile('A first'), findsOneWidget);
     expect(container.read(drawerSelectionProvider), isNull);

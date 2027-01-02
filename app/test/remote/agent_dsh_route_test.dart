@@ -140,10 +140,13 @@ void main() {
     );
     await pumpFrames(t);
     expect(find.text('DSH'), findsOneWidget);
-    expect(find.text('Antigravity'), findsOneWidget);
+    expect(find.text('Antigravity'), findsNothing);
     final capsule = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'DSH');
+    final antigravity = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Antigravity');
+    expect(capsule, findsOneWidget);
+    expect(antigravity, findsOneWidget);
     expect(t.widget<Semantics>(capsule).properties.selected, isTrue);
-    await t.tap(find.text('Antigravity'));
+    await t.tap(antigravity);
     await pumpFrames(t);
     final c = ProviderScope.containerOf(t.element(find.byType(AgentEngineBar)));
     expect(c.read(activeAgentBackendProvider), 'acp:antigravity');

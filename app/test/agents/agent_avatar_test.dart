@@ -51,6 +51,12 @@ void main() {
     expect((await rootBundle.load(mark!.asset)).lengthInBytes, isPositive);
   });
 
+  test('a Grok custom agent gets the bundled mono mark', () async {
+    final mark = agentMarkOf('acp:custom-grok', label: 'Grok');
+    expect(mark, (asset: 'assets/agents/grok.png', mono: true));
+    expect((await rootBundle.load(mark!.asset)).lengthInBytes, isPositive);
+  });
+
   test('a custom avatar survives a restart, with a square crop and no source path in its filename', () async {
     final directory = await Directory.systemTemp.createTemp('agent_avatar_');
     addTearDown(() => directory.delete(recursive: true));

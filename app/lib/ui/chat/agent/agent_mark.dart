@@ -2,7 +2,7 @@
 // third_party_licenses.dart) on a quiet rounded tile, or its initials when it
 // has none (a custom agent). The marks in assets/agents/ are 192 px, trimmed
 // and scaled so each reads the same size; the one-colour ones (OpenCode, Pi,
-// Goose) are masks drawn in the text colour, so they turn with the theme.
+// Goose, Grok) are masks drawn in the text colour, so they turn with the theme.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,11 +25,12 @@ import '../empty_actions.dart' show quietCardRim, quietChipFill;
     'acp:pi' => 'pi',
     'acp:minimax' => 'minimax',
     _ when label.trim().toLowerCase() == 'minimax code' => 'minimax',
+    _ when label.trim().toLowerCase().startsWith('grok') => 'grok',
     _ when label.trim().toLowerCase() == 'goose' => 'goose',
     _ => null,
   };
   if (name == null) return null;
-  return (asset: 'assets/agents/$name.png', mono: const {'opencode', 'pi', 'goose'}.contains(name));
+  return (asset: 'assets/agents/$name.png', mono: const {'opencode', 'pi', 'goose', 'grok'}.contains(name));
 }
 
 /// A locally chosen image takes precedence even for a custom agent with a bundled mark.

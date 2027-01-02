@@ -3,7 +3,7 @@
 // can run), and the same choice as a sheet from a new chat's options.
 //
 // ```
-//   ( 🐋 DSH ) ( ✳ Claude Agent ) ( ◎ Codex ) ( A Antigravity )  ⚙
+//   ( 🐋 DSH ) ( ✳ ) ( ◎ ) ( A )  ⚙   (DSH keeps its name; agents show marks only)
 // ```
 
 import 'dart:async';
@@ -85,6 +85,7 @@ class AgentEngineBar extends ConsumerWidget {
                           id: option.iconId,
                           label: option.label,
                           selected: choice == option.backendId,
+                          showLabel: option.backendId == null,
                           tone: option.backendId == null ? null : toneOf(option.backendId!),
                           // Signing in first; that page chooses it once it can run.
                           onTap: () => option.signInMissing && option.backendId != null
@@ -110,9 +111,10 @@ class AgentEngineBar extends ConsumerWidget {
   }
 }
 
-/// The drawer's quiet filter capsule (CapsuleChoiceChip) with an agent's mark.
+/// The drawer's capsule: DSH shows its name, other engines show only their mark.
+/// Their names stay in the semantics for screen readers.
 class _EngineCapsule extends StatelessWidget {
-  const _EngineCapsule({required this.id, required this.label, required this.selected, required this.onTap, this.tone});
+  const _EngineCapsule({required this.id, required this.label, required this.selected, required this.onTap, required this.showLabel, this.tone});
 
   /// A session of it is working ([StatusTone.busy]) or waits for an answer
   /// ([StatusTone.warn]): a dot after its name.
@@ -122,6 +124,9 @@ class _EngineCapsule extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
+
+  /// DSH keeps its name; the agents show only their mark.
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -145,7 +150,7 @@ class _EngineCapsule extends StatelessWidget {
             duration: AppMotion.of(context, AppMotion.quick),
             curve: AppMotion.std,
             height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 11),
+            padding: EdgeInsets.symmetric(horizontal: showLabel ? 11 : 7),
             decoration: ShapeDecoration(
               shape: const StadiumBorder(),
               color: selected
@@ -156,10 +161,11 @@ class _EngineCapsule extends StatelessWidget {
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
-              spacing: 6,
+              spacing: showLabel ? 6 : 4,
               children: [
-                AgentGlyph(id: id, label: label, size: 15, color: ink),
-                Text(label, maxLines: 1, style: theme.textTheme.labelLarge?.copyWith(fontSize: 13, color: ink)),
+                AgentGlyph(id: id, label: label, size: showLabel ? 15 : 18, color: ink),
+                if (showLabel)
+                  Text(label, maxLines: 1, style: theme.textTheme.labelLarge?.copyWith(fontSize: 13, color: ink)),
                 if (tone case final tone?) AnimatedStatusDot(tone: tone, size: 6),
               ],
             ),
