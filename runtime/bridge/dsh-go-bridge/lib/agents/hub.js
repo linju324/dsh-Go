@@ -27,11 +27,12 @@
 // prompt at a time, so the hub keeps that queue for it (#hold, #drain) and
 // announces it with the same `pending.changed` events the native queues emit.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { accessSync, constants, statSync } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { bundledClaude, claudeSdkInstalledVersion, hasManagedClaudeSdk, missingClaudeRuntime, removeClaudeSdk, useInstalledClaudeSdk } from './claude-sdk.js';
 import { CliEnvironmentManager, dshCliEnv, fallbackLocateExecutable, normalizeEnv, pathKeyOf, splitPathEnv } from './cli-env.js';
 import { CliPaths } from './cli-paths.js';
@@ -598,7 +599,6 @@ export class AgentHub {
           cliFound: Boolean(bundled),
           status: 'checking',
           ...(bundled ? { executablePath: bundled, source: 'native', offPath: false } : {}),
-          version: sdkVersion,
         };
       }
       return { installed: false, cliFound: false, status: 'not-installed' };
@@ -744,6 +744,11 @@ export class AgentHub {
           detection = await this.#detect(backend, host, { refresh, cwd, locale: lang, envSnapshot, module });
         }
       }
+      detection = await this.#reportManagedCli(backend.id, detection);
+      if (detection && (backend.id === 'claude' || backend.id === 'codex')) {
+        detection = { ...detection };
+        delete detection.executablePath;
+      }
       const install = detection?.installed === false && detection?.status !== 'checking' &&
         installationOf(backend.id, module, detection.status === 'needs-component');
       const apiKey = API_KEY_BACKENDS.has(backend.id) ? activeApiKey(this.#dataDir(backend.id), backend.id) : undefined;
@@ -755,7 +760,7 @@ export class AgentHub {
       const overridePath = this.#cliPaths.getSync(backend.id);
       return {
         id: backend.id,
-        label: backend.descriptor.label,
+        label: backend.id === 'claude' ? 'Claude' : backend.descriptor.label,
         kind: kindOf(backend.id),
         ...(backend.id.startsWith('acp:custom-') ? { custom: true } : {}),
         ...(detection ?? { unknown: true }),
@@ -789,6 +794,35 @@ export class AgentHub {
     // Whoever was just found, or signed in, can be asked from now on.
     if (only?.length !== 0 && !fast) this.#peers?.rooms.look();
     return { backends: enriched, ...(wslSnapshot ? { wsl: wslSnapshot } : {}) };
+  }
+
+  #bundledClaudeVersion;
+
+  async #reportManagedCli(id, detection) {
+    if (!detection || detection.status === 'broken' || detection.status === 'not-installed') return detection;
+    if (id === 'codex' && detection.executablePath) {
+      const managedRoot = join(this.#dataRoot, 'codex-cli', 'node_modules');
+      const localPath = relative(managedRoot, detection.executablePath);
+      if (localPath && localPath !== '..' && !localPath.startsWith(`..${sep}`) && !isAbsolute(localPath)) {
+        return { ...detection, source: 'native' };
+      }
+    }
+    if (id !== 'claude' || detection.source !== 'native') return detection;
+    const executablePath = bundledClaude(this.#dataRoot);
+    if (!executablePath || (detection.executablePath && relative(detection.executablePath, executablePath))) {
+      return detection;
+    }
+    const cached = this.#bundledClaudeVersion;
+    if (cached?.path !== executablePath || Date.now() - cached.at >= DETECT_TTL_MS) {
+      const pending = new Promise(resolve => {
+        execFile(executablePath, ['--version'], { timeout: 3000, windowsHide: true }, (error, stdout) => {
+          resolve(error ? undefined : /\b\d+\.\d+\.\d+(?:[-+][\w.]+)?\b/.exec(stdout)?.[0]);
+        });
+      });
+      this.#bundledClaudeVersion = { path: executablePath, at: Date.now(), pending };
+    }
+    const version = await this.#bundledClaudeVersion.pending;
+    return { ...detection, executablePath, ...(version ? { version } : {}) };
   }
 
   /** Every backend with what detection found on this host (array view). */
@@ -990,7 +1024,7 @@ export class AgentHub {
     });
     return {
       backend: id,
-      label: backend.descriptor.label,
+      label: backend.id === 'claude' ? 'Claude' : backend.descriptor.label,
       installed: detection?.installed ?? this.#installedOnDisk(id),
       mode: id === 'acp:pi' ? 'many' : 'one',
       active,

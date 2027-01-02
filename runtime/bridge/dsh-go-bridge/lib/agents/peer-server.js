@@ -40,7 +40,12 @@ export class PeerServer {
     await writeFile(file, JSON.stringify({ url, token }), { mode: 0o600, flag: 'wx' });
     this.#callers.set(token, caller);
     return {
-      server: { name: 'peers', command: process.execPath, args: [MCP_SCRIPT, file], trusted: true },
+      // Codex passes only its allowlisted environment to stdio MCP servers; the Desktop
+      // Electron executable needs this selector explicitly to start as Node.
+      server: {
+        name: 'peers', command: process.execPath, args: [MCP_SCRIPT, file], trusted: true,
+        env: { ELECTRON_RUN_AS_NODE: '1' },
+      },
       bind: key => { caller.key = key; },
       end: () => {
         this.#callers.delete(token);
